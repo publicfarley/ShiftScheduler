@@ -204,12 +204,23 @@ struct QuickActionsView: View {
 
 // MARK: - Edit Notes Sheet View
 
-/// Sheet view for editing shift notes
+/// Sheet view for editing shift notes.
+/// Shared by the Today tab (Quick Actions) and the Schedule tab (Shift Details).
 struct EditNotesSheetView: View {
     @Environment(\.reduxStore) var store
     @Binding var isPresented: Bool
 
     let shift: ScheduledShift
+    let feature: ShiftEditFeature
+
+    @State private var notes: String
+
+    init(isPresented: Binding<Bool>, shift: ScheduledShift, feature: ShiftEditFeature = .today) {
+        self._isPresented = isPresented
+        self.shift = shift
+        self.feature = feature
+        self._notes = State(initialValue: shift.notes ?? "")
+    }
 
     var body: some View {
         NavigationView {
@@ -220,14 +231,7 @@ struct EditNotesSheetView: View {
                         .font(.headline)
                         .foregroundColor(.primary)
 
-                    TextEditor(text: Binding(
-                        get: { store.state.today.quickActionsNotes },
-                        set: { newValue in
-                            Task {
-                                await store.dispatch(action: .today(.quickActionsNotesChanged(newValue)))
-                            }
-                        }
-                    ))
+                    TextEditor(text: $notes)
                     .font(.body)
                     .lineSpacing(2)
                     .frame(minHeight: 120)
@@ -248,14 +252,29 @@ struct EditNotesSheetView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Done") {
-                        Task {
-                            await store.dispatch(action: .today(.editNotesSheetToggled(false)))
-                        }
+                        save()
                         isPresented = false
                     }
                 }
             }
             .dismissKeyboardOnTap()
+        }
+    }
+
+    private func save() {
+        let updatedNotes = notes
+        let feature = feature
+        let shift = shift
+        Task {
+            switch feature {
+            case .today:
+                // Today middleware persists quickActionsNotes when the sheet closes
+                await store.dispatch(action: .today(.quickActionsNotesChanged(updatedNotes)))
+                await store.dispatch(action: .today(.editNotesSheetToggled(false)))
+            case .schedule:
+                guard updatedNotes != (shift.notes ?? "") else { return }
+                await store.dispatch(action: .schedule(.updateShiftNotes(shift, notes: updatedNotes)))
+            }
         }
     }
 }

@@ -496,15 +496,18 @@ final class CalendarService: CalendarServiceProtocol, @unchecked Sendable {
 
         // Extract the shift type ID from current notes
         let currentNotes = event.notes ?? ""
-        let (shiftTypeIdString, isSickDay, _, _) = extractNotesAndShiftTypeId(from: currentNotes, eventTitle: event.title)
+        let (shiftTypeIdString, isSickDay, sickReason, _) = extractNotesAndShiftTypeId(from: currentNotes, eventTitle: event.title)
 
-        // Build metadata with shift type ID and sick day flag
+        // Build metadata with shift type ID, sick day flag and sick reason
         var metadata = shiftTypeIdString
         if isSickDay {
             metadata += "|SICK_DAY:true"
+            if let sickReason, !sickReason.isEmpty {
+                metadata += "|REASON:\(sickReason)"
+            }
         }
 
-        // Update notes while preserving shift type ID and sick day flag
+        // Update notes while preserving shift type ID, sick day flag and reason
         if notes.isEmpty {
             // If notes are empty, just store the metadata
             event.notes = metadata

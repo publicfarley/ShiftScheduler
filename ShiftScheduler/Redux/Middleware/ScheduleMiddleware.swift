@@ -835,6 +835,9 @@ func scheduleMiddleware(
             // Reload shifts to reflect the sick day marking
             await dispatch(.schedule(.loadShiftsAroundMonth(state.schedule.displayedMonth, monthOffset: 6)))
 
+            // Keep the Today tab in sync
+            await dispatch(.today(.loadShifts))
+
             // Reload change log
             await dispatch(.changeLog(.loadChangeLogEntries))
 
@@ -873,6 +876,9 @@ func scheduleMiddleware(
             // Reload shifts to reflect the sick day unmarking
             await dispatch(.schedule(.loadShiftsAroundMonth(state.schedule.displayedMonth, monthOffset: 6)))
 
+            // Keep the Today tab in sync
+            await dispatch(.today(.loadShifts))
+
             // Reload change log
             await dispatch(.changeLog(.loadChangeLogEntries))
 
@@ -888,6 +894,32 @@ func scheduleMiddleware(
         break
 
     case .markAsSickSheetToggled:
+        // Handled by reducer (state update)
+        break
+
+    // MARK: - Notes Actions
+
+    case .updateShiftNotes(let shift, let notes):
+        logger.debug("Updating notes for shift: \(shift.eventIdentifier)")
+        do {
+            try await services.calendarService.updateShiftNotes(
+                eventIdentifier: shift.eventIdentifier,
+                notes: notes
+            )
+
+            // Reload shifts so the calendar and any open detail sheet show the new notes
+            await dispatch(.schedule(.loadShiftsAroundMonth(state.schedule.displayedMonth, monthOffset: 6)))
+
+            // Keep the Today tab in sync
+            await dispatch(.today(.loadShifts))
+
+            await dispatch(.schedule(.shiftNotesUpdated(.success(()))))
+        } catch {
+            logger.error("Failed to update shift notes: \(error.localizedDescription)")
+            await dispatch(.schedule(.shiftNotesUpdated(.failure(error))))
+        }
+
+    case .shiftNotesUpdated:
         // Handled by reducer (state update)
         break
     }
