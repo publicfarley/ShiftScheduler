@@ -398,6 +398,14 @@ enum ScheduleAction: Equatable {
     /// Show/hide mark as sick sheet
     case markAsSickSheetToggled(Bool)
 
+    // MARK: - Notes Actions
+
+    /// Update the user notes of a shift
+    case updateShiftNotes(ScheduledShift, notes: String)
+
+    /// Handle update notes result
+    case shiftNotesUpdated(Result<Void, Error>)
+
     // MARK: - Filter Actions
 
     /// Show/hide filter sheet
@@ -525,6 +533,11 @@ enum ScheduleAction: Equatable {
             return lhsShift.id == rhsShift.id
         case (.shiftMarkedAsSick(.success), .shiftMarkedAsSick(.success)),
              (.shiftMarkedAsSick(.failure), .shiftMarkedAsSick(.failure)):
+            return true
+        case let (.updateShiftNotes(lhsShift, lhsNotes), .updateShiftNotes(rhsShift, rhsNotes)):
+            return lhsShift.id == rhsShift.id && lhsNotes == rhsNotes
+        case (.shiftNotesUpdated(.success), .shiftNotesUpdated(.success)),
+             (.shiftNotesUpdated(.failure), .shiftNotesUpdated(.failure)):
             return true
         case let (.authorizationChecked(lhs), .authorizationChecked(rhs)):
             return lhs == rhs

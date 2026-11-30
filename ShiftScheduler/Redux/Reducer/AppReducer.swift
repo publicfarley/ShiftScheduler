@@ -526,6 +526,12 @@ func scheduleReducer(state: ScheduleState, action: ScheduleAction) -> ScheduleSt
         state.loadedRangeEnd = result.rangeEnd
         state.isLoading = false
 
+        // Keep an open Shift Details sheet in sync with the reloaded data
+        if let selectedShiftId = state.selectedShiftId,
+           let updatedShift = result.shifts.first(where: { $0.id == selectedShiftId }) {
+            state.selectedShiftForDetail = updatedShift
+        }
+
     case .shiftsLoadedAroundMonth(.failure(let error)):
         state.isLoadingAdditionalShifts = false
         state.currentError = error as? ScheduleError ?? .unknown(error.localizedDescription)
@@ -701,6 +707,20 @@ func scheduleReducer(state: ScheduleState, action: ScheduleAction) -> ScheduleSt
 
     case .markAsSickSheetToggled(let show):
         state.showMarkAsSickSheet = show
+
+    // MARK: - Notes Actions
+
+    case .updateShiftNotes:
+        state.isLoading = true
+
+    case .shiftNotesUpdated(.success):
+        state.isLoading = false
+        state.successMessage = "Notes updated"
+        state.showSuccessToast = true
+
+    case .shiftNotesUpdated(.failure(let error)):
+        state.isLoading = false
+        state.currentError = error as? ScheduleError ?? .unknown(error.localizedDescription)
     }
 
     return state

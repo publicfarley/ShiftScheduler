@@ -7,8 +7,16 @@ struct MarkAsSickSheet: View {
     @Environment(\.dismiss) var dismiss
 
     let shift: ScheduledShift
+    var feature: ShiftEditFeature = .today
 
     @State private var reason: String = ""
+
+    private var isLoading: Bool {
+        switch feature {
+        case .today: store.state.today.isLoading
+        case .schedule: store.state.schedule.isLoading
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -127,6 +135,7 @@ struct MarkAsSickSheet: View {
                     }
                     .padding(16)
                 }
+                .scrollDismissesKeyboard(.immediately)
 
                 // Action buttons
                 VStack(spacing: 12) {
@@ -157,7 +166,7 @@ struct MarkAsSickSheet: View {
                         )
                         .cornerRadius(8)
                     }
-                    .disabled(store.state.today.isLoading)
+                    .disabled(isLoading)
 
                     // Cancel button
                     Button(action: { dismiss() }) {
@@ -184,12 +193,18 @@ struct MarkAsSickSheet: View {
                     }
                 }
             }
+            .dismissKeyboardOnTap()
         }
     }
 
     private func markAsSick() async {
         let reasonToSend = reason.trimmingCharacters(in: .whitespaces).isEmpty ? nil : reason
-        await store.dispatch(action: .today(.markShiftAsSick(shift, reason: reasonToSend)))
+        switch feature {
+        case .today:
+            await store.dispatch(action: .today(.markShiftAsSick(shift, reason: reasonToSend)))
+        case .schedule:
+            await store.dispatch(action: .schedule(.markShiftAsSick(shift, reason: reasonToSend)))
+        }
         dismiss()
     }
 }
