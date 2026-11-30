@@ -79,7 +79,7 @@ struct ScheduleShiftEditingTests {
         )
         mockCalendarService.mockShifts = [shift]
 
-        let capture = ActionCapture()
+        let capture = expectAnyDispatch()
         await scheduleMiddleware(
             state: AppState(),
             action: .schedule(.updateShiftNotes(shift, notes: "Bring badge")),
@@ -91,7 +91,7 @@ struct ScheduleShiftEditingTests {
         #expect(mockCalendarService.lastUpdateShiftNotesData?.eventId == "event1")
         #expect(mockCalendarService.lastUpdateShiftNotesData?.notes == "Bring badge")
 
-        let actions = capture.actions
+        let actions = capture.getActions()
         #expect(actions.contains { if case .schedule(.loadShiftsAroundMonth) = $0 { return true }; return false })
         #expect(actions.contains { if case .today(.loadShifts) = $0 { return true }; return false })
         #expect(actions.contains { if case .schedule(.shiftNotesUpdated(.success)) = $0 { return true }; return false })
@@ -106,7 +106,7 @@ struct ScheduleShiftEditingTests {
 
         let shift = ScheduledShiftBuilder().build()
 
-        let capture = ActionCapture()
+        let capture = expectAnyDispatch()
         await scheduleMiddleware(
             state: AppState(),
             action: .schedule(.updateShiftNotes(shift, notes: "Bring badge")),
@@ -114,7 +114,7 @@ struct ScheduleShiftEditingTests {
             dispatch: capture.dispatch
         )
 
-        let actions = capture.actions
+        let actions = capture.getActions()
         #expect(actions.contains { if case .schedule(.shiftNotesUpdated(.failure)) = $0 { return true }; return false })
         #expect(!actions.contains { if case .schedule(.loadShiftsAroundMonth) = $0 { return true }; return false })
     }
@@ -130,7 +130,7 @@ struct ScheduleShiftEditingTests {
         )
         mockCalendarService.mockShifts = [shift]
 
-        let capture = ActionCapture()
+        let capture = expectAnyDispatch()
         await scheduleMiddleware(
             state: AppState(),
             action: .schedule(.markShiftAsSick(shift, reason: "Flu")),
@@ -138,7 +138,7 @@ struct ScheduleShiftEditingTests {
             dispatch: capture.dispatch
         )
 
-        let actions = capture.actions
+        let actions = capture.getActions()
         #expect(actions.contains { if case .today(.loadShifts) = $0 { return true }; return false })
         #expect(actions.contains { if case .schedule(.shiftMarkedAsSick(.success)) = $0 { return true }; return false })
     }
@@ -154,22 +154,28 @@ struct ScheduleShiftEditingTests {
         )
     }
 
-    private final class ActionCapture: @unchecked Sendable {
-        private var captured: [AppAction] = []
-        private let lock = NSLock()
+    private func expectAnyDispatch() -> (getActions: () -> [AppAction], dispatch: @Sendable (AppAction) async -> Void) {
+        final class ActionCapture: @unchecked Sendable {
+            var actions: [AppAction] = []
+            let lock = NSLock()
 
-        var actions: [AppAction] {
-            lock.lock()
-            defer { lock.unlock() }
-            return captured
-        }
-
-        var dispatch: @Sendable (AppAction) async -> Void {
-            { [self] action in
+            func append(_ action: AppAction) {
                 lock.lock()
-                captured.append(action)
-                lock.unlock()
+                defer { lock.unlock() }
+                actions.append(action)
+            }
+
+            func getActions() -> [AppAction] {
+                lock.lock()
+                defer { lock.unlock() }
+                return actions
             }
         }
+
+        let capture = ActionCapture()
+        let dispatch: @Sendable (AppAction) async -> Void = { action in
+            capture.append(action)
+        }
+        return (capture.getActions, dispatch)
     }
 }
