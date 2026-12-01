@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Shift Details View
 /// Modal sheet view displaying detailed information about a scheduled shift
-/// Allows viewing shift details and performing actions (switch, delete)
+/// Allows viewing shift details and performing actions (switch, edit notes, sick / not sick, delete)
 /// Automatically updates when the shift data changes in Redux state
 struct ShiftDetailsView: View {
     @Environment(\.reduxStore) var store
@@ -10,6 +10,8 @@ struct ShiftDetailsView: View {
     let initialShiftId: UUID
 
     @State private var showingDeleteConfirmation = false
+    @State private var showEditNotesSheet = false
+    @State private var showMarkAsSickSheet = false
 
     /// Computed property that always reads the latest shift data from Redux store
     private var shift: ScheduledShift? {
@@ -97,6 +99,18 @@ struct ShiftDetailsView: View {
         }) {
             if let currentShift = shift {
                 ShiftChangeSheet(currentShift: currentShift, feature: .schedule)
+                    .environment(\.reduxStore, store)
+            }
+        }
+        .sheet(isPresented: $showEditNotesSheet) {
+            if let currentShift = shift {
+                EditNotesSheetView(isPresented: $showEditNotesSheet, shift: currentShift, feature: .schedule)
+                    .environment(\.reduxStore, store)
+            }
+        }
+        .sheet(isPresented: $showMarkAsSickSheet) {
+            if let currentShift = shift {
+                MarkAsSickSheet(shift: currentShift, feature: .schedule)
                     .environment(\.reduxStore, store)
             }
         }
@@ -365,6 +379,62 @@ struct ShiftDetailsView: View {
                         )
                         .foregroundColor(.white)
                         .cornerRadius(10)
+                    }
+
+                    // Edit Notes and Sick / Not Sick (same actions as Today's Quick Actions)
+                    HStack(spacing: 12) {
+                        Button(action: { showEditNotesSheet = true }) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "note.text")
+                                    .font(.body)
+                                Text("Notes")
+                                    .fontWeight(.semibold)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(12)
+                            .background(Color.green.opacity(0.12))
+                            .foregroundColor(.green)
+                            .cornerRadius(10)
+                        }
+                        .accessibilityLabel("Edit notes")
+
+                        if currentShift.isSickDay {
+                            Button(action: {
+                                Task {
+                                    await store.dispatch(action: .schedule(.unmarkShiftAsSick(currentShift)))
+                                }
+                            }) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "arrow.uturn.backward")
+                                        .font(.body)
+                                    Text("Not Sick")
+                                        .fontWeight(.semibold)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(12)
+                                .background(Color.indigo.opacity(0.12))
+                                .foregroundColor(.indigo)
+                                .cornerRadius(10)
+                            }
+                            .disabled(store.state.schedule.isLoading)
+                            .accessibilityLabel("Not sick")
+                            .accessibilityHint("Cancels the sick day and restores your scheduled shift")
+                        } else {
+                            Button(action: { showMarkAsSickSheet = true }) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "thermometer.medium")
+                                        .font(.body)
+                                    Text("Sick")
+                                        .fontWeight(.semibold)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(12)
+                                .background(Color.orange.opacity(0.12))
+                                .foregroundColor(.orange)
+                                .cornerRadius(10)
+                            }
+                            .accessibilityLabel("Mark as sick")
+                        }
                     }
 
                     Button(action: { showingDeleteConfirmation = true }) {
