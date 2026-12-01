@@ -67,7 +67,7 @@ struct ContentView2: View {
 // MARK: - Variant 1: Classic Clean
 struct Variant1ListView: View {
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 16) {
                     ForEach(sampleCards) { card in
@@ -126,7 +126,7 @@ struct CardViewVariant1: View {
 // MARK: - Variant 2: Minimalist Modern
 struct Variant2ListView: View {
     var body: some View {
-        NavigationView {
+        NavigationStack {
             List(sampleCards) { card in
                 CardViewVariant2(card: card)
                     .listRowSeparator(.hidden)
@@ -182,7 +182,7 @@ struct CardViewVariant2: View {
 // MARK: - Variant 3: Colorful & Bold
 struct Variant3ListView: View {
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 20) {
                     ForEach(sampleCards) { card in
@@ -253,7 +253,7 @@ struct CardViewVariant3: View {
 // MARK: - Variant 4: Timeline
 struct Variant4ListView: View {
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(sampleCards.enumerated()), id: \.element.id) { index, card in

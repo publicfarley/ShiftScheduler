@@ -13,7 +13,7 @@ struct CalendarAuditView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     calendarSection

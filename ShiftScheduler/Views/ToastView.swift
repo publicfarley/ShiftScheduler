@@ -27,6 +27,8 @@ struct ToastView: View {
                 .fill(.ultraThinMaterial)
                 .shadow(color: .black.opacity(0.1), radius: 10, x: 0, y: 4)
         )
+        // Don't stretch across wide iPad windows
+        .frame(maxWidth: 560)
         .padding(.horizontal, 16)
     }
 }

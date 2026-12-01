@@ -18,9 +18,35 @@ struct TodayView: View {
     @State private var tomorrowCardOpacity: Double = 0
     @State private var cardOffsets: [Int: CGFloat] = [:]
     @State private var cardOpacities: [Int: Double] = [:]
+    @State private var availableWidth: CGFloat = 0
+
+    private var layoutMode: AdaptiveLayout.PaneMode {
+        AdaptiveLayout.todayMode(availableWidth: availableWidth)
+    }
+
+    private var todayCard: some View {
+        SectionCard(accentColor: .orange, prominence: .primary) {
+            TodayShiftSection(
+                cardOffset: $todayCardOffset,
+                cardOpacity: $todayCardOpacity
+            )
+            .frame(maxHeight: .infinity, alignment: .top)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var tomorrowCard: some View {
+        SectionCard(accentColor: .indigo, prominence: .secondary) {
+            TomorrowShiftSection()
+                .frame(maxHeight: .infinity, alignment: .top)
+        }
+        .frame(maxWidth: .infinity)
+        .offset(x: tomorrowCardOffset)
+        .opacity(tomorrowCardOpacity)
+    }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             VStack {
                 if !store.state.isCalendarAuthorized && store.state.isCalendarAuthorizationVerified {
                     // Calendar Authorization Required
@@ -44,30 +70,24 @@ struct TodayView: View {
                         .buttonStyle(.borderedProminent)
                     }
                     .padding()
+                    .readableContentWidth()
                     .frame(maxHeight: .infinity, alignment: .center)
                 } else {
                     // Main Content
                     ScrollView {
                         VStack(spacing: 0) {
-                            // Today Section - Primary Card
-                            SectionCard(accentColor: .orange, prominence: .primary) {
-                                TodayShiftSection(
-                                    cardOffset: $todayCardOffset,
-                                    cardOpacity: $todayCardOpacity
-                                )
+                            // Today (primary) and Tomorrow (secondary) cards;
+                            // side by side in wide windows, stacked otherwise.
+                            let cardsLayout = layoutMode == .split
+                                ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                                : AnyLayout(VStackLayout(spacing: 12))
+                            cardsLayout {
+                                todayCard
+                                tomorrowCard
                             }
+                            // Side by side, both cards match the taller one's height.
+                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 16)
-
-                            // Spacing between major sections
-                            Spacer().frame(height: 12)
-
-                            // Tomorrow Section - Secondary Card
-                            SectionCard(accentColor: .indigo, prominence: .secondary) {
-                                TomorrowShiftSection()
-                            }
-                            .padding(.horizontal, 16)
-                            .offset(x: tomorrowCardOffset)
-                            .opacity(tomorrowCardOpacity)
 
                             // Spacing between major sections
                             Spacer().frame(height: 12)
@@ -85,9 +105,12 @@ struct TodayView: View {
 
                             Spacer(minLength: 100)
                         }
+                        .readableContentWidth(1100)
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
                     .scrollContentBackground(.hidden)
-                    .navigationTitle("Today")
+                    // Side by side, the Today and Tomorrow cards carry their own titles.
+                    .navigationTitle(layoutMode == .split ? "" : "Today")
                     .navigationBarTitleDisplayMode(.inline)
                 }
             }
@@ -216,7 +239,7 @@ private struct TodayShiftSection: View {
                         .font(.title2)
                         .foregroundColor(.orange)
 
-                    Text(Date(), style: .date)
+                    Text("Today: \(Date(), style: .date)")
                         .font(.callout)
                         .fontWeight(.semibold)
                         .foregroundColor(.secondary)

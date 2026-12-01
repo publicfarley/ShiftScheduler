@@ -11,7 +11,7 @@ struct ChangeLogView: View {
     @State private var showClearAllConfirmation = false
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
                     if store.state.changeLog.filteredEntries.isEmpty {
@@ -21,6 +21,7 @@ struct ChangeLogView: View {
                     }
                 }
                 .padding()
+                .readableContentWidth()
             }
             .navigationTitle("Change Log")
             .navigationBarTitleDisplayMode(.large)

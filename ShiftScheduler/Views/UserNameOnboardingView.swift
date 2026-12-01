@@ -80,6 +80,8 @@ struct UserNameOnboardingView: View {
             .padding(32)
             .background(Color(.systemBackground))
             .cornerRadius(16)
+            // Keep the welcome card a comfortable size in wide iPad windows
+            .frame(maxWidth: 560)
             .padding(20)
             .dismissKeyboardOnTap()
         }

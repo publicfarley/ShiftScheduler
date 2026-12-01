@@ -7,7 +7,7 @@ struct ShiftImportView: View {
     @State private var isShowingFileImporter = false
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
                     inputSection

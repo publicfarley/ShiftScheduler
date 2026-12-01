@@ -7,7 +7,7 @@ struct ShiftExportView: View {
     @State private var endDate = Date()
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
                     // MARK: - Date Selection Section

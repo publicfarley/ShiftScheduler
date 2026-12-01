@@ -18,7 +18,7 @@ struct SettingsView: View {
     private let saveSuccessDuration: UInt64 = 2_000_000_000 // 2 seconds in nanoseconds
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
                     // MARK: - User Profile Section
@@ -30,6 +30,7 @@ struct SettingsView: View {
                     changeLogManagementSection
                 }
                 .padding()
+                .readableContentWidth()
             }
             .scrollDismissesKeyboard(.immediately)
             .dismissKeyboardOnTap()

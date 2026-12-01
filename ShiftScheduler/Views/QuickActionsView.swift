@@ -229,7 +229,7 @@ struct EditNotesSheetView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             VStack(spacing: 16) {
                 // Notes Editor
                 VStack(alignment: .leading, spacing: 8) {

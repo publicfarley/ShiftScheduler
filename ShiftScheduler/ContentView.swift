@@ -36,6 +36,10 @@ struct ContentView: View {
         // Show normal app content after successful initialization
         else {
             ZStack {
+                // Adaptive root navigation: a bottom tab bar on iPhone and in compact-width
+                // iPad windows; a top tab bar that converts into a sidebar in
+                // regular-width iPad windows. Selection lives in Redux state, so resizing a
+                // window never loses the current destination.
                 TabView(selection: Binding(
                     get: { reduxStore.state.selectedTab },
                     set: { tab in
@@ -44,55 +48,35 @@ struct ContentView: View {
                         }
                     }
                 )) {
-                    TodayView()
-                        .tabItem {
-                            Label("Today", systemImage: "calendar.badge.clock")
-                        }
-                        .tag(Tab.today)
-                        .environment(\.reduxStore, reduxStore)
+                    SwiftUI.Tab(Tab.today.displayName, systemImage: Tab.today.iconName, value: Tab.today) {
+                        TodayView()
+                    }
 
-                    ScheduleView()
-                        .tabItem {
-                            Label("Schedule", systemImage: "calendar")
-                        }
-                        .tag(Tab.schedule)
-                        .environment(\.reduxStore, reduxStore)
+                    SwiftUI.Tab(Tab.schedule.displayName, systemImage: Tab.schedule.iconName, value: Tab.schedule) {
+                        ScheduleView()
+                    }
 
-                    ShiftTypesView()
-                        .tabItem {
-                            Label("Shift Types", systemImage: "briefcase")
-                        }
-                        .tag(Tab.shiftTypes)
-                        .environment(\.reduxStore, reduxStore)
+                    SwiftUI.Tab(Tab.shiftTypes.displayName, systemImage: Tab.shiftTypes.iconName, value: Tab.shiftTypes) {
+                        ShiftTypesView()
+                    }
 
-                    LocationsView()
-                        .tabItem {
-                            Label("Locations", systemImage: "location")
-                        }
-                        .tag(Tab.locations)
-                        .environment(\.reduxStore, reduxStore)
+                    SwiftUI.Tab(Tab.locations.displayName, systemImage: Tab.locations.iconName, value: Tab.locations) {
+                        LocationsView()
+                    }
 
-                    ChangeLogView()
-                        .tabItem {
-                            Label("Change Log", systemImage: "clock.arrow.circlepath")
-                        }
-                        .tag(Tab.changeLog)
-                        .environment(\.reduxStore, reduxStore)
+                    SwiftUI.Tab(Tab.changeLog.displayName, systemImage: Tab.changeLog.iconName, value: Tab.changeLog) {
+                        ChangeLogView()
+                    }
 
-                    SettingsView()
-                        .tabItem {
-                            Label("Settings", systemImage: "gearshape")
-                        }
-                        .tag(Tab.settings)
-                        .environment(\.reduxStore, reduxStore)
+                    SwiftUI.Tab(Tab.settings.displayName, systemImage: Tab.settings.iconName, value: Tab.settings) {
+                        SettingsView()
+                    }
 
-                    AboutView()
-                        .tabItem {
-                            Label("About", systemImage: "info.circle")
-                        }
-                        .tag(Tab.about)
-                        .environment(\.reduxStore, reduxStore)
+                    SwiftUI.Tab(Tab.about.displayName, systemImage: Tab.about.iconName, value: Tab.about) {
+                        AboutView()
+                    }
                 }
+                .tabViewStyle(.sidebarAdaptable)
                 .environment(\.reduxStore, reduxStore)
                 .disabled(!reduxStore.state.isNameConfigured)
                 .opacity(reduxStore.state.isNameConfigured ? 1.0 : 0.5)

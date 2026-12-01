@@ -9,7 +9,7 @@ struct AboutView: View {
     @State private var descriptionAppeared = false
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
                     // Animated app icon with particles
@@ -99,7 +99,7 @@ struct AboutView: View {
                     Spacer()
                         .frame(height: 40)
                 }
-                .frame(maxWidth: .infinity)
+                .readableContentWidth()
             }
             .navigationTitle("About")
             .navigationBarTitleDisplayMode(.inline)

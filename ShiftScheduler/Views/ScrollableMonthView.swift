@@ -28,60 +28,62 @@ struct ScrollableMonthView: View {
     private let calendarHeight: CGFloat = 426
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 16) {
-                    // Generate months: -12 to +12 months from today
-                    ForEach(monthRange(), id: \.self) { month in
-                        SingleMonthView(
-                            month: month,
-                            selectedDate: $selectedDate,
-                            scheduledShiftsByDate: scheduledShiftsByDate,
-                            selectionMode: selectionMode,
-                            selectedDates: selectedDates
-                        )
-                        .background {
-                            RoundedRectangle(cornerRadius: 16)
-                                .strokeBorder(Color.blue.opacity(0.2), lineWidth: 1.5)
-                        }
-                        // Each month takes FULL container width minus padding
-                        .containerRelativeFrame(.horizontal)
-                        .id(month)
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 16) {
+                // Generate months: -12 to +12 months from today
+                ForEach(monthRange(), id: \.self) { month in
+                    SingleMonthView(
+                        month: month,
+                        selectedDate: $selectedDate,
+                        scheduledShiftsByDate: scheduledShiftsByDate,
+                        selectionMode: selectionMode,
+                        selectedDates: selectedDates
+                    )
+                    .background {
+                        RoundedRectangle(cornerRadius: 16)
+                            .strokeBorder(Color.blue.opacity(0.2), lineWidth: 1.5)
                     }
+                    // Each month takes FULL container width minus padding
+                    .containerRelativeFrame(.horizontal)
+                    .id(month)
                 }
-                .scrollTargetLayout()
             }
-            .safeAreaPadding(.horizontal, peekWidth)
-            .scrollTargetBehavior(.viewAligned)
-            .frame(height: calendarHeight + 40) // Add space for card padding
-            .onAppear {
-                // Start with current month displayed
-                let currentMonth = getCurrentMonth()
-                scrollPosition = currentMonth
-                proxy.scrollTo(currentMonth, anchor: .leading)
+            .scrollTargetLayout()
+        }
+        .safeAreaPadding(.horizontal, peekWidth)
+        .scrollTargetBehavior(.viewAligned)
+        // Track the visible month by identity (not pixel offset) so it stays put when the
+        // container width changes: rotation, iPad window resizing, sidebar show/hide.
+        .scrollPosition(id: $scrollPosition)
+        .frame(height: calendarHeight + 40) // Add space for card padding
+        // Keep adjacent-month peeks from drawing under the iPad sidebar or a split-view divider
+        .clipped()
+        .onAppear {
+            // Start on the month the user was viewing (state survives layout changes,
+            // e.g. when an iPad window resizes between single and split layouts)
+            let components = calendar.dateComponents([.year, .month], from: displayedMonth)
+            let initialMonth = calendar.date(from: components) ?? getCurrentMonth()
+            scrollPosition = initialMonth
+        }
+        .onChange(of: displayedMonth) { _, newMonth in
+            withAnimation(.easeInOut(duration: 0.3)) {
+                scrollPosition = newMonth
             }
-            .onChange(of: displayedMonth) { _, newMonth in
+        }
+        .onChange(of: scrollToDateTrigger) { _, triggerDate in
+            guard let date = triggerDate else { return }
+
+            // Extract the month from the trigger date
+            let components = calendar.dateComponents([.year, .month], from: date)
+            if let targetMonth = calendar.date(from: components) {
                 withAnimation(.easeInOut(duration: 0.3)) {
-                    scrollPosition = newMonth
-                    proxy.scrollTo(newMonth, anchor: .leading)
+                    scrollPosition = targetMonth
                 }
             }
-            .onChange(of: scrollToDateTrigger) { _, triggerDate in
-                guard let date = triggerDate else { return }
 
-                // Extract the month from the trigger date
-                let components = calendar.dateComponents([.year, .month], from: date)
-                if let targetMonth = calendar.date(from: components) {
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        scrollPosition = targetMonth
-                        proxy.scrollTo(targetMonth, anchor: .leading)
-                    }
-                }
-
-                // Dispatch scrollCompleted to clear the trigger
-                Task {
-                    await store.dispatch(action: .schedule(.scrollCompleted))
-                }
+            // Dispatch scrollCompleted to clear the trigger
+            Task {
+                await store.dispatch(action: .schedule(.scrollCompleted))
             }
         }
     }

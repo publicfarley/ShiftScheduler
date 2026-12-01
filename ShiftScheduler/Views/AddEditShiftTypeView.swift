@@ -43,7 +43,7 @@ struct AddEditShiftTypeView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             Form {
                 // Warning banner if no locations available
                 if availableLocations.isEmpty {

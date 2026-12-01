@@ -20,7 +20,7 @@ struct AddEditLocationView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             Form {
                 Section("Location Details") {
                     TextField("Name", text: $name)

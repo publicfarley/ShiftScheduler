@@ -7,6 +7,9 @@ struct ScheduleView: View {
     @Environment(\.reduxStore) var store
     @State private var listOpacity: Double = 1
     @State private var showBulkDeleteConfirmation = false
+    /// Widest the stacked calendar + shift list grows before centering, so wide
+    /// iPad windows keep the same calendar-above-shifts layout as portrait.
+    private let maxContentWidth: CGFloat = 820
 
     var body: some View {
         ZStack {
@@ -298,6 +301,7 @@ struct ScheduleView: View {
                     todayButton
                     filterButton
                 }
+                .readableContentWidth(560)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 6)
                 .background(
@@ -306,73 +310,83 @@ struct ScheduleView: View {
                 )
             }
 
-            // SCROLLABLE CONTENT
+            // CONTENT - the selected day's shifts always sit under the current month,
+            // centered at a capped width in wide windows.
             ScrollView {
                 VStack(spacing: 0) {
-                    // CALENDAR SECTION - Scrollable month views
-                    VStack(spacing: 0) {
-                        // Horizontally scrollable month views
-                        ScrollableMonthView(
-                            selectedDate: Binding(
-                                get: { store.state.schedule.selectedDate },
-                                set: { date in
-                                    Task {
-                                        await store.dispatch(action: .schedule(.selectedDateChanged(date)))
-                                    }
-                                }
-                            ),
-                            displayedMonth: Binding(
-                                get: { store.state.schedule.displayedMonth },
-                                set: { month in
-                                    Task {
-                                        // Normalize month to first day at start-of-day
-                                        let calendar = Calendar.current
-                                        let components = calendar.dateComponents([.year, .month], from: month)
-                                        let normalizedMonth = calendar.date(from: components) ?? month
-                                        await store.dispatch(action: .schedule(.displayedMonthChanged(normalizedMonth)))
-                                    }
-                                }
-                            ),
-                            scrollToDateTrigger: Binding(
-                                get: { store.state.schedule.scrollToDateTrigger },
-                                set: { _ in
-                                    // Binding is read-only - reducer controls scroll trigger
-                                }
-                            ),
-                            scheduledShiftsByDate: scheduledShiftsByDate,
-                            selectionMode: store.state.schedule.selectionMode,
-                            selectedDates: store.state.schedule.selectedDates
-                        )
-
-                        // Selected date display - fixed position at bottom
-                        Text(formattedSelectedDate)
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                            .padding(.horizontal, 40)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-
-                    // SHIFTS SECTION
-                    VStack(spacing: 12) {
-                        // Shifts list or empty state
-                        Group {
-                            if store.state.schedule.filteredShifts.isEmpty {
-                                emptyStateView
-                            } else {
-                                shiftsContentView
-                            }
-                        }
-                        .opacity(listOpacity)
-                    }
-                    .padding(.bottom, 20)
+                    calendarSection
+                    shiftsSection
                 }
                 .padding(.vertical, 4)
+                .readableContentWidth(maxContentWidth)
             }
         }
         .ignoresSafeArea(edges: .bottom)
         .onChange(of: store.state.schedule.selectedDate) { _, _ in
             resetListAnimation()
         }
+    }
+
+    /// Horizontal inset for shift cards; matches the calendar's peek width.
+    private let cardHorizontalPadding: CGFloat = 40
+
+    private var calendarSection: some View {
+        VStack(spacing: 0) {
+            // Horizontally scrollable month views
+            ScrollableMonthView(
+                selectedDate: Binding(
+                    get: { store.state.schedule.selectedDate },
+                    set: { date in
+                        Task {
+                            await store.dispatch(action: .schedule(.selectedDateChanged(date)))
+                        }
+                    }
+                ),
+                displayedMonth: Binding(
+                    get: { store.state.schedule.displayedMonth },
+                    set: { month in
+                        Task {
+                            // Normalize month to first day at start-of-day
+                            let calendar = Calendar.current
+                            let components = calendar.dateComponents([.year, .month], from: month)
+                            let normalizedMonth = calendar.date(from: components) ?? month
+                            await store.dispatch(action: .schedule(.displayedMonthChanged(normalizedMonth)))
+                        }
+                    }
+                ),
+                scrollToDateTrigger: Binding(
+                    get: { store.state.schedule.scrollToDateTrigger },
+                    set: { _ in
+                        // Binding is read-only - reducer controls scroll trigger
+                    }
+                ),
+                scheduledShiftsByDate: scheduledShiftsByDate,
+                selectionMode: store.state.schedule.selectionMode,
+                selectedDates: store.state.schedule.selectedDates
+            )
+
+            // Selected date display - fixed position at bottom
+            Text(formattedSelectedDate)
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .padding(.horizontal, 40)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var shiftsSection: some View {
+        VStack(spacing: 12) {
+            // Shifts list or empty state
+            Group {
+                if store.state.schedule.filteredShifts.isEmpty {
+                    emptyStateView
+                } else {
+                    shiftsContentView
+                }
+            }
+            .opacity(listOpacity)
+        }
+        .padding(.bottom, 20)
     }
 
     private var shiftsContentView: some View {
@@ -470,7 +484,7 @@ struct ScheduleView: View {
                         )
                         .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 2)
                 )
-                .padding(.horizontal, 40)
+                .padding(.horizontal, cardHorizontalPadding)
             } else {
                 // No filter - standard "No shift scheduled" state matching TodayView
                 VStack(spacing: 8) {
@@ -527,7 +541,7 @@ struct ScheduleView: View {
                         )
                         .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 2)
                 )
-                .padding(.horizontal, 40)
+                .padding(.horizontal, cardHorizontalPadding)
             }
 
             Spacer()
@@ -580,6 +594,8 @@ struct ScheduleView: View {
             }
             .frame(maxWidth: .infinity)
         }
+        .keyboardShortcut("t", modifiers: .command)
+        .accessibilityLabel("Jump to Today")
         .transaction { transaction in
             transaction.animation = .easeInOut(duration: 0.3)
         }
@@ -602,6 +618,7 @@ struct ScheduleView: View {
             }
             .frame(maxWidth: .infinity)
         }
+        .keyboardShortcut("f", modifiers: [.command, .option])
     }
 
     private func shiftCard(for shift: ScheduledShift) -> some View {
@@ -626,7 +643,7 @@ struct ScheduleView: View {
             },
             isInSelectionMode: store.state.schedule.isInSelectionMode
         )
-        .padding(.horizontal, 40)  // Match peekWidth from ScrollableMonthView
+        .padding(.horizontal, cardHorizontalPadding)  // Matches peekWidth from ScrollableMonthView in single column
     }
 
     private func clearAllFilters() {

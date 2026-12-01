@@ -19,12 +19,13 @@ struct LocationsView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ZStack {
                 VStack(spacing: 0) {
                     // Search bar
                     SearchBar(text: $searchText, placeholder: "Search locations")
                         .padding()
+                        .readableContentWidth()
 
                     if filteredLocations.isEmpty && !store.state.locations.isLoading {
                         // Empty state
@@ -62,13 +63,16 @@ struct LocationsView: View {
 
                             Spacer()
                         }
-                        .frame(maxWidth: .infinity)
+                        .readableContentWidth()
                     } else {
                         // Locations list
                         ScrollView {
-                            VStack(spacing: 16) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16)], spacing: 16) {
                                 ForEach(filteredLocations) { location in
                                     LocationCard(location: location)
+                                        .frame(maxHeight: .infinity, alignment: .top)
+                                        .contentShape(Rectangle())
+                                        .hoverEffect()
                                         .onTapGesture {
                                             Task {
                                                 await store.dispatch(action: .locations(.editLocation(location)))
@@ -93,6 +97,7 @@ struct LocationsView: View {
                                 }
                             }
                             .padding()
+                            .readableContentWidth(1200)
                         }
                     }
 
@@ -133,6 +138,8 @@ struct LocationsView: View {
                             Image(systemName: "plus.circle.fill")
                                 .font(.system(size: 20))
                         }
+                        .keyboardShortcut("n", modifiers: .command)
+                        .accessibilityLabel("Add Location")
                     }
                 }
                 .sheet(

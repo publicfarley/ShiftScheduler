@@ -17,12 +17,13 @@ struct ShiftTypesView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ZStack {
                 VStack(spacing: 0) {
                     // Search bar
                     SearchBar(text: $searchText, placeholder: "Search shift types")
                         .padding()
+                        .readableContentWidth()
 
                     if filteredShiftTypes.isEmpty && !store.state.shiftTypes.isLoading {
                         // Empty state
@@ -60,13 +61,16 @@ struct ShiftTypesView: View {
 
                             Spacer()
                         }
-                        .frame(maxWidth: .infinity)
+                        .readableContentWidth()
                     } else {
                         // Shift types list
                         ScrollView {
-                            VStack(spacing: 16) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16)], spacing: 16) {
                                 ForEach(filteredShiftTypes) { shiftType in
                                     ShiftTypeCard(shiftType: shiftType)
+                                        .frame(maxHeight: .infinity, alignment: .top)
+                                        .contentShape(Rectangle())
+                                        .hoverEffect()
                                         .onTapGesture {
                                             Task {
                                                 await store.dispatch(action: .shiftTypes(.editShiftType(shiftType)))
@@ -91,6 +95,7 @@ struct ShiftTypesView: View {
                                 }
                             }
                             .padding()
+                            .readableContentWidth(1200)
                         }
                     }
 
@@ -131,6 +136,8 @@ struct ShiftTypesView: View {
                             Image(systemName: "plus.circle.fill")
                                 .font(.system(size: 20))
                         }
+                        .keyboardShortcut("n", modifiers: .command)
+                        .accessibilityLabel("Add Shift Type")
                     }
                 }
                 .sheet(
