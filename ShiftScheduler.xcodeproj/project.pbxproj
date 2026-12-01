@@ -34,6 +34,9 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				ServiceContainer.swift,
+				MockData/MockDataCalendarService.swift,
+				MockData/MockDataPersistenceService.swift,
+				MockData/MockDataSet.swift,
 				Mocks/MockCalendarService.swift,
 				Mocks/MockCurrentDayService.swift,
 				Mocks/MockPersistenceService.swift,

@@ -40,43 +40,55 @@ struct ContentView: View {
                 // iPad windows; a top tab bar that converts into a sidebar in
                 // regular-width iPad windows. Selection lives in Redux state, so resizing a
                 // window never loses the current destination.
-                TabView(selection: Binding(
-                    get: { reduxStore.state.selectedTab },
-                    set: { tab in
-                        Task {
-                            await reduxStore.dispatch(action: .appLifecycle(.tabSelected(tab)))
+                // Mock Data Mode banner is a real row above the TabView (not an overlay or
+                // inset) so the floating iPad tab bar and toolbars lay out below it.
+                VStack(spacing: 0) {
+                    if reduxStore.state.isMockDataModeEnabled {
+                        MockDataModeBanner {
+                            Task {
+                                await reduxStore.dispatch(action: .appLifecycle(.tabSelected(.settings)))
+                            }
                         }
                     }
-                )) {
-                    SwiftUI.Tab(Tab.today.displayName, systemImage: Tab.today.iconName, value: Tab.today) {
-                        TodayView()
-                    }
 
-                    SwiftUI.Tab(Tab.schedule.displayName, systemImage: Tab.schedule.iconName, value: Tab.schedule) {
-                        ScheduleView()
-                    }
+                    TabView(selection: Binding(
+                        get: { reduxStore.state.selectedTab },
+                        set: { tab in
+                            Task {
+                                await reduxStore.dispatch(action: .appLifecycle(.tabSelected(tab)))
+                            }
+                        }
+                    )) {
+                        SwiftUI.Tab(Tab.today.displayName, systemImage: Tab.today.iconName, value: Tab.today) {
+                            TodayView()
+                        }
 
-                    SwiftUI.Tab(Tab.shiftTypes.displayName, systemImage: Tab.shiftTypes.iconName, value: Tab.shiftTypes) {
-                        ShiftTypesView()
-                    }
+                        SwiftUI.Tab(Tab.schedule.displayName, systemImage: Tab.schedule.iconName, value: Tab.schedule) {
+                            ScheduleView()
+                        }
 
-                    SwiftUI.Tab(Tab.locations.displayName, systemImage: Tab.locations.iconName, value: Tab.locations) {
-                        LocationsView()
-                    }
+                        SwiftUI.Tab(Tab.shiftTypes.displayName, systemImage: Tab.shiftTypes.iconName, value: Tab.shiftTypes) {
+                            ShiftTypesView()
+                        }
 
-                    SwiftUI.Tab(Tab.changeLog.displayName, systemImage: Tab.changeLog.iconName, value: Tab.changeLog) {
-                        ChangeLogView()
-                    }
+                        SwiftUI.Tab(Tab.locations.displayName, systemImage: Tab.locations.iconName, value: Tab.locations) {
+                            LocationsView()
+                        }
 
-                    SwiftUI.Tab(Tab.settings.displayName, systemImage: Tab.settings.iconName, value: Tab.settings) {
-                        SettingsView()
-                    }
+                        SwiftUI.Tab(Tab.changeLog.displayName, systemImage: Tab.changeLog.iconName, value: Tab.changeLog) {
+                            ChangeLogView()
+                        }
 
-                    SwiftUI.Tab(Tab.about.displayName, systemImage: Tab.about.iconName, value: Tab.about) {
-                        AboutView()
+                        SwiftUI.Tab(Tab.settings.displayName, systemImage: Tab.settings.iconName, value: Tab.settings) {
+                            SettingsView()
+                        }
+
+                        SwiftUI.Tab(Tab.about.displayName, systemImage: Tab.about.iconName, value: Tab.about) {
+                            AboutView()
+                        }
                     }
+                    .tabViewStyle(.sidebarAdaptable)
                 }
-                .tabViewStyle(.sidebarAdaptable)
                 .environment(\.reduxStore, reduxStore)
                 .disabled(!reduxStore.state.isNameConfigured)
                 .opacity(reduxStore.state.isNameConfigured ? 1.0 : 0.5)

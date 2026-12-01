@@ -85,6 +85,9 @@ enum AppLifecycleAction: Equatable {
     /// Significant time change occurred (midnight crossing, time zone change, etc.)
     case significantTimeChange
 
+    /// User turned Mock Data Mode on (`true`) or off (`false`) in Settings
+    case mockDataModeToggled(Bool)
+
     static func == (lhs: AppLifecycleAction, rhs: AppLifecycleAction) -> Bool {
         switch (lhs, rhs) {
         case (.onAppAppear, .onAppAppear), (.verifyCalendarAccessOnStartup, .verifyCalendarAccessOnStartup),
@@ -98,6 +101,8 @@ enum AppLifecycleAction: Equatable {
         case let (.userProfileUpdated(a), .userProfileUpdated(b)):
             return a.userId == b.userId
         case let (.calendarAccessVerified(a), .calendarAccessVerified(b)):
+            return a == b
+        case let (.mockDataModeToggled(a), .mockDataModeToggled(b)):
             return a == b
         case (.calendarAccessRequested(.success), .calendarAccessRequested(.success)),
              (.calendarAccessRequested(.failure), .calendarAccessRequested(.failure)):

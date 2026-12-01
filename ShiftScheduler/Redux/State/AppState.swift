@@ -21,6 +21,10 @@ struct AppState: Equatable {
     /// Whether calendar authorization has been verified on startup
     var isCalendarAuthorizationVerified: Bool = false
 
+    /// Whether the app is showing pre-canned mock data instead of the user's real data.
+    /// Session-only: the app always launches showing real data.
+    var isMockDataModeEnabled: Bool = false
+
     /// Whether app initialization is complete (locations and shift types loaded)
     var isInitializationComplete: Bool = false
 

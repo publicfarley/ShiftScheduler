@@ -28,6 +28,11 @@ struct SettingsView: View {
 
                     // MARK: - Change Log Management Section
                     changeLogManagementSection
+
+                    Divider()
+
+                    // MARK: - Mock Data Section
+                    mockDataSection
                 }
                 .padding()
                 .readableContentWidth()
@@ -161,6 +166,40 @@ struct SettingsView: View {
                     .frame(width: 24)
                 }
             }
+        }
+    }
+
+    // MARK: - Mock Data Section
+
+    private var mockDataSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Mock Data")
+                .font(.title2)
+                .fontWeight(.bold)
+
+            Toggle(isOn: Binding(
+                get: { store.state.isMockDataModeEnabled },
+                set: { newValue in
+                    Task {
+                        await store.dispatch(action: .appLifecycle(.mockDataModeToggled(newValue)))
+                    }
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Show Mock Data")
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                    Text("Replace your shifts, shift types, locations and change log with sample data. Changes made while this is on aren't saved, and your real calendar isn't touched. Turns off when the app restarts.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .tint(.orange)
+            .padding(16)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color(.systemGray6).opacity(0.3))
+            )
         }
     }
 

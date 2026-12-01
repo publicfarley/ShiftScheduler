@@ -11,7 +11,8 @@ let baseMiddlewares: [Middleware<AppState, AppAction>] = [
     shiftTypesMiddleware,
     changeLogMiddleware,
     settingsMiddleware,
-    calendarAuditMiddleware
+    calendarAuditMiddleware,
+    mockDataModeMiddleware
 ]
 
 /// Production middlewares with startup initialization
@@ -24,7 +25,8 @@ let productionMiddlewares: [Middleware<AppState, AppAction>] = [
     shiftTypesMiddleware,
     changeLogMiddleware,
     settingsMiddleware,
-    calendarAuditMiddleware
+    calendarAuditMiddleware,
+    mockDataModeMiddleware
 ]
 
 // MARK: - Store Factory

@@ -93,6 +93,21 @@ func appLifecycleReducer(state: AppState, action: AppLifecycleAction) -> AppStat
     case .significantTimeChange:
         // Middleware will handle refreshing Today and Schedule views
         break
+
+    case .mockDataModeToggled(let isEnabled):
+        guard state.isMockDataModeEnabled != isEnabled else { break }
+        state.isMockDataModeEnabled = isEnabled
+        // Drop everything loaded from the previous data source so real and mock
+        // records never mix; middleware reloads each feature from the new source.
+        // The calendar keeps the date and month the user was looking at.
+        var schedule = ScheduleState()
+        schedule.selectedDate = state.schedule.selectedDate
+        schedule.displayedMonth = state.schedule.displayedMonth
+        state.schedule = schedule
+        state.today = TodayState()
+        state.shiftTypes = ShiftTypesState()
+        state.locations = LocationsState()
+        state.changeLog = ChangeLogState()
     }
 
     return state

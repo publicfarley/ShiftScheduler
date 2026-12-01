@@ -13,14 +13,37 @@ public final class ServiceContainer {
 
     // MARK: - Public Service Accessors
 
-    /// Get the calendar service instance
-    var calendarService: CalendarServiceProtocol {
-        _calendarService
+    /// In-memory services with canned data, set while Mock Data Mode is on.
+    /// `nil` means the app reads and writes the user's real calendar and files.
+    private var mockDataServices: (calendar: CalendarServiceProtocol, persistence: PersistenceServiceProtocol)?
+
+    /// Whether calendar and persistence calls currently go to the mock data services.
+    var isUsingMockData: Bool {
+        mockDataServices != nil
     }
 
-    /// Get the persistence service instance
+    /// Get the calendar service instance (the mock data one while Mock Data Mode is on)
+    var calendarService: CalendarServiceProtocol {
+        mockDataServices?.calendar ?? _calendarService
+    }
+
+    /// Get the persistence service instance (the mock data one while Mock Data Mode is on)
     var persistenceService: PersistenceServiceProtocol {
-        _persistenceService
+        mockDataServices?.persistence ?? _persistenceService
+    }
+
+    /// Routes calendar and persistence calls to fresh in-memory services seeded with
+    /// `dataSet`, so nothing reaches the user's real calendar, files or CloudKit.
+    func useMockData(_ dataSet: MockDataSet, userProfile: UserProfile) {
+        mockDataServices = (
+            calendar: MockDataCalendarService(dataSet: dataSet),
+            persistence: MockDataPersistenceService(dataSet: dataSet, userProfile: userProfile)
+        )
+    }
+
+    /// Routes calendar and persistence calls back to the real services, discarding mock data edits.
+    func useLiveData() {
+        mockDataServices = nil
     }
 
     /// Get the current day service instance
