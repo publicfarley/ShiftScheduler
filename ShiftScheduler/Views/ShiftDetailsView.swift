@@ -12,10 +12,48 @@ struct ShiftDetailsView: View {
     @State private var showingDeleteConfirmation = false
     @State private var showEditNotesSheet = false
     @State private var showMarkAsSickSheet = false
+    @State private var isSaving = false
+
+    /// Unsaved notes / sick edits. Nil until the user stages an edit; written on Done, dropped on Cancel.
+    @State private var draft: ShiftDraft?
 
     /// Computed property that always reads the latest shift data from Redux store
     private var shift: ScheduledShift? {
         store.state.schedule.selectedShiftForDetail
+    }
+
+    /// The shift's editable fields as the user currently sees them (saved values plus staged edits)
+    private func currentDraft(for shift: ScheduledShift) -> ShiftDraft {
+        draft ?? ShiftDraft(shift: shift)
+    }
+
+    private func stageEdit(for shift: ScheduledShift, _ edit: (inout ShiftDraft) -> Void) {
+        var updated = currentDraft(for: shift)
+        edit(&updated)
+        draft = updated
+    }
+
+    /// Writes any staged edits to the calendar, then closes the sheet
+    private func saveAndDismiss() {
+        guard !isSaving else { return }
+        isSaving = true
+        let staged = draft
+        let saved = shift
+        Task {
+            if let staged, let saved {
+                for change in staged.changes(from: saved) {
+                    switch change {
+                    case .markSick(let reason):
+                        await store.dispatch(action: .schedule(.markShiftAsSick(saved, reason: reason)))
+                    case .unmarkSick:
+                        await store.dispatch(action: .schedule(.unmarkShiftAsSick(saved)))
+                    case .updateNotes(let notes):
+                        await store.dispatch(action: .schedule(.updateShiftNotes(saved, notes: notes)))
+                    }
+                }
+            }
+            await store.dispatch(action: .schedule(.shiftDetailDismissed))
+        }
     }
 
     private var shiftStatus: ShiftStatus {
@@ -79,11 +117,21 @@ struct ShiftDetailsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
+                    // Discards any staged notes / sick edits
                     Button("Cancel") {
                         Task {
                             await store.dispatch(action: .schedule(.shiftDetailDismissed))
                         }
                     }
+                    .disabled(isSaving)
+                }
+
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") {
+                        saveAndDismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(isSaving)
                 }
 
                 ToolbarItem(placement: .principal) {
@@ -104,13 +152,23 @@ struct ShiftDetailsView: View {
         }
         .sheet(isPresented: $showEditNotesSheet) {
             if let currentShift = shift {
-                EditNotesSheetView(isPresented: $showEditNotesSheet, shift: currentShift, feature: .schedule)
+                EditNotesSheetView(
+                    isPresented: $showEditNotesSheet,
+                    shift: currentShift,
+                    initialNotes: currentDraft(for: currentShift).notes,
+                    onSave: { newNotes in stageEdit(for: currentShift) { $0.notes = newNotes } }
+                )
                     .environment(\.reduxStore, store)
             }
         }
         .sheet(isPresented: $showMarkAsSickSheet) {
             if let currentShift = shift {
-                MarkAsSickSheet(shift: currentShift, feature: .schedule)
+                MarkAsSickSheet(shift: currentShift, onConfirm: { reason in
+                    stageEdit(for: currentShift) {
+                        $0.isSickDay = true
+                        $0.sickReason = reason
+                    }
+                })
                     .environment(\.reduxStore, store)
             }
         }
@@ -133,7 +191,11 @@ struct ShiftDetailsView: View {
 
     @ViewBuilder
     private func shiftContentView(for currentShift: ScheduledShift) -> some View {
-        ScrollView {
+        let edited = currentDraft(for: currentShift)
+        let isSick = edited.isSickDay
+        let sickReason = edited.sickReason
+        let notesText = edited.notes
+        return ScrollView {
             VStack(spacing: 24) {
                 // Header with shift symbol and status
                 VStack(spacing: 16) {
@@ -183,7 +245,7 @@ struct ShiftDetailsView: View {
                 )
 
                 // Sick day status section (if applicable)
-                if currentShift.isSickDay {
+                if isSick {
                     VStack(spacing: 12) {
                         HStack(spacing: 12) {
                             Image(systemName: "thermometer.medium")
@@ -210,7 +272,7 @@ struct ShiftDetailsView: View {
                         }
 
                         // Sick day REASON (primary info)
-                        if let reason = currentShift.reason, !reason.isEmpty {
+                        if let reason = sickReason, !reason.isEmpty {
                             Divider()
                                 .padding(.vertical, 4)
 
@@ -235,7 +297,7 @@ struct ShiftDetailsView: View {
                         }
 
                         // Additional user notes (secondary info)
-                        if let notes = currentShift.notes, !notes.isEmpty {
+                        if !notesText.isEmpty {
                             Divider()
                                 .padding(.vertical, 4)
 
@@ -252,7 +314,7 @@ struct ShiftDetailsView: View {
                                         .foregroundColor(.orange)
                                 }
 
-                                Text(notes)
+                                Text(notesText)
                                     .font(.body)
                                     .foregroundColor(.secondary)
                                     .lineLimit(nil)
@@ -327,9 +389,8 @@ struct ShiftDetailsView: View {
                 }
 
                 // Notes section for regular shifts (not sick days - they show notes in the sick status section)
-                if !currentShift.isSickDay,
-                   let notes = currentShift.notes,
-                   !notes.isEmpty {
+                if !isSick,
+                   !notesText.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 6) {
                             Image(systemName: "note.text")
@@ -341,7 +402,7 @@ struct ShiftDetailsView: View {
                                 .foregroundColor(.primary)
                         }
 
-                        Text(notes)
+                        Text(notesText)
                             .font(.body)
                             .foregroundColor(.secondary)
                             .lineLimit(nil)
@@ -398,10 +459,11 @@ struct ShiftDetailsView: View {
                         }
                         .accessibilityLabel("Edit notes")
 
-                        if currentShift.isSickDay {
+                        if isSick {
                             Button(action: {
-                                Task {
-                                    await store.dispatch(action: .schedule(.unmarkShiftAsSick(currentShift)))
+                                stageEdit(for: currentShift) {
+                                    $0.isSickDay = false
+                                    $0.sickReason = nil
                                 }
                             }) {
                                 HStack(spacing: 8) {
@@ -416,9 +478,8 @@ struct ShiftDetailsView: View {
                                 .foregroundColor(.indigo)
                                 .cornerRadius(10)
                             }
-                            .disabled(store.state.schedule.isLoading)
                             .accessibilityLabel("Not sick")
-                            .accessibilityHint("Cancels the sick day and restores your scheduled shift")
+                            .accessibilityHint("Cancels the sick day and restores your scheduled shift when you tap Done")
                         } else {
                             Button(action: { showMarkAsSickSheet = true }) {
                                 HStack(spacing: 8) {

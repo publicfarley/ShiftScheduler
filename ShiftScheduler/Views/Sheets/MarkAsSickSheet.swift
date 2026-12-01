@@ -7,15 +7,13 @@ struct MarkAsSickSheet: View {
     @Environment(\.dismiss) var dismiss
 
     let shift: ScheduledShift
-    var feature: ShiftEditFeature = .today
+    /// When set, the confirmed reason is handed back to the caller to stage instead of being saved here
+    var onConfirm: (@MainActor (String?) -> Void)?
 
     @State private var reason: String = ""
 
     private var isLoading: Bool {
-        switch feature {
-        case .today: store.state.today.isLoading
-        case .schedule: store.state.schedule.isLoading
-        }
+        onConfirm == nil && store.state.today.isLoading
     }
 
     var body: some View {
@@ -199,11 +197,10 @@ struct MarkAsSickSheet: View {
 
     private func markAsSick() async {
         let reasonToSend = reason.trimmingCharacters(in: .whitespaces).isEmpty ? nil : reason
-        switch feature {
-        case .today:
+        if let onConfirm {
+            onConfirm(reasonToSend)
+        } else {
             await store.dispatch(action: .today(.markShiftAsSick(shift, reason: reasonToSend)))
-        case .schedule:
-            await store.dispatch(action: .schedule(.markShiftAsSick(shift, reason: reasonToSend)))
         }
         dismiss()
     }

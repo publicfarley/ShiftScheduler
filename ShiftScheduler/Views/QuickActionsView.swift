@@ -206,20 +206,26 @@ struct QuickActionsView: View {
 
 /// Sheet view for editing shift notes.
 /// Shared by the Today tab (Quick Actions) and the Schedule tab (Shift Details).
+/// With `onSave`, the edited notes are handed back to the caller to stage instead of being saved here.
 struct EditNotesSheetView: View {
     @Environment(\.reduxStore) var store
     @Binding var isPresented: Bool
 
     let shift: ScheduledShift
-    let feature: ShiftEditFeature
+    let onSave: (@MainActor (String) -> Void)?
 
     @State private var notes: String
 
-    init(isPresented: Binding<Bool>, shift: ScheduledShift, feature: ShiftEditFeature = .today) {
+    init(
+        isPresented: Binding<Bool>,
+        shift: ScheduledShift,
+        initialNotes: String? = nil,
+        onSave: (@MainActor (String) -> Void)? = nil
+    ) {
         self._isPresented = isPresented
         self.shift = shift
-        self.feature = feature
-        self._notes = State(initialValue: shift.notes ?? "")
+        self.onSave = onSave
+        self._notes = State(initialValue: initialNotes ?? shift.notes ?? "")
     }
 
     var body: some View {
@@ -263,18 +269,14 @@ struct EditNotesSheetView: View {
 
     private func save() {
         let updatedNotes = notes
-        let feature = feature
-        let shift = shift
+        if let onSave {
+            onSave(updatedNotes)
+            return
+        }
         Task {
-            switch feature {
-            case .today:
-                // Today middleware persists quickActionsNotes when the sheet closes
-                await store.dispatch(action: .today(.quickActionsNotesChanged(updatedNotes)))
-                await store.dispatch(action: .today(.editNotesSheetToggled(false)))
-            case .schedule:
-                guard updatedNotes != (shift.notes ?? "") else { return }
-                await store.dispatch(action: .schedule(.updateShiftNotes(shift, notes: updatedNotes)))
-            }
+            // Today middleware persists quickActionsNotes when the sheet closes
+            await store.dispatch(action: .today(.quickActionsNotesChanged(updatedNotes)))
+            await store.dispatch(action: .today(.editNotesSheetToggled(false)))
         }
     }
 }
