@@ -2,17 +2,6 @@ import Foundation
 
 /// Pure helpers for the `--weekday` option of `schedule list`.
 enum WeekdayFilter {
-    /// Weekday names mapped to `Calendar` weekday numbers (1 = Sunday ... 7 = Saturday).
-    private static let numbersByName: [String: Int] = [
-        "sunday": 1, "sun": 1,
-        "monday": 2, "mon": 2,
-        "tuesday": 3, "tue": 3,
-        "wednesday": 4, "wed": 4,
-        "thursday": 5, "thu": 5,
-        "friday": 6, "fri": 6,
-        "saturday": 7, "sat": 7
-    ]
-
     /// Parses `--weekday` values into `Calendar` weekday numbers.
     /// Accepts full or three-letter names, case-insensitive. Each value may hold
     /// a comma-separated list, and the option may be repeated.
@@ -22,10 +11,10 @@ enum WeekdayFilter {
         for input in inputs {
             for part in input.split(separator: ",", omittingEmptySubsequences: false) {
                 let name = part.trimmingCharacters(in: .whitespaces).lowercased()
-                guard let number = numbersByName[name] else {
+                guard let weekday = Weekday(name: name) else {
                     throw CLIError.invalidWeekday(name.isEmpty ? input : name)
                 }
-                weekdays.insert(number)
+                weekdays.insert(weekday.rawValue)
             }
         }
         return weekdays

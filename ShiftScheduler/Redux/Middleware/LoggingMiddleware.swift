@@ -65,6 +65,10 @@ private func logFeatureState(state: AppState, action: AppAction) {
         logger.debug("[AppLifecycle] Selected tab: \(String(describing: state.selectedTab))")
         logger.debug("[AppLifecycle] User: \(state.userProfile.displayName)")
         break
+
+    case .assistant:
+        logger.debug("[Assistant] Messages: \(state.assistant.messages.count)")
+        logger.debug("[Assistant] Responding: \(state.assistant.isResponding)")
     }
 }
 
@@ -72,6 +76,21 @@ private func logFeatureState(state: AppState, action: AppAction) {
 /// Reduces log noise for actions that carry arrays of objects
 private func condensedActionDescription(for action: AppAction) -> String {
     switch action {
+    // Assistant actions: never log what the user typed or what the model said
+    case .assistant(let assistantAction):
+        switch assistantAction {
+        case .send(let text):
+            return "assistant(.send(\(text.count) chars))"
+        case .responseStreamed(let text):
+            return "assistant(.responseStreamed(\(text.count) chars))"
+        case .changeProposed:
+            return "assistant(.changeProposed)"
+        case .responseFailed(let error):
+            return "assistant(.responseFailed(\(String(describing: error).prefix(40))))"
+        default:
+            return "assistant(\(String(describing: assistantAction)))"
+        }
+
     // Today feature actions
     case .today(let todayAction):
         switch todayAction {

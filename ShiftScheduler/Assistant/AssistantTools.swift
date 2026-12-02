@@ -1,0 +1,300 @@
+import Foundation
+import FoundationModels
+import OSLog
+
+private nonisolated let logger = Logger(subsystem: "com.shiftscheduler.assistant", category: "AssistantTools")
+
+/// Everything nondeterministic the tools need, injected so tests can fix it.
+nonisolated struct AssistantClock: Sendable {
+    var now: @Sendable () -> Date
+    var calendar: Calendar
+    var locale: Locale
+
+    static let live = AssistantClock(now: { Date() }, calendar: .current, locale: .current)
+}
+
+/// Holds the change the model drafted during the current turn, so the shell
+/// can show a confirmation card once the response finishes.
+actor ProposalInbox {
+    private var latest: PendingChange?
+
+    func post(_ change: PendingChange) {
+        latest = change
+    }
+
+    /// Returns the drafted change, if any, and clears it.
+    func take() -> PendingChange? {
+        defer { latest = nil }
+        return latest
+    }
+}
+
+// MARK: - Day wording
+
+/// How the tools ask the model for days, and how they explain words they
+/// couldn't read as a date.
+nonisolated enum DateWording {
+    static let dayGuide = """
+        The day in the user's own words, such as "saturday", "tomorrow", "next friday" or "December 20"
+        """
+    static let daysGuide = """
+        The days in the user's own words, such as "saturday", "in 3 days", "this week", "next 14 days", "January" or "Dec 1 to Dec 14"
+        """
+
+    static func problem(_ error: DatePhraseError, plural: Bool) -> String {
+        switch error {
+        case .unrecognized(let words):
+            let examples = plural ? "\"this week\", \"January\" or \"Dec 1 to Dec 14\"" : "\"Friday\" or \"December 20\""
+            return "I couldn't tell which \(plural ? "days" : "day") \"\(words)\" means. Ask the user to say it like \(examples)."
+        case .invalid(let reason):
+            return reason.message
+        }
+    }
+}
+
+// MARK: - getSchedule
+
+nonisolated struct GetScheduleTool: Tool {
+    let name = "getSchedule"
+    let description = "Gets the user's shifts and days off for a range of days, with totals per shift type."
+
+    @Generable
+    struct Arguments {
+        @Guide(description: DateWording.daysGuide)
+        let days: String
+        @Guide(description: "Only these weekdays; empty for all", .maximumCount(7))
+        let weekdays: [WeekdayArgument]
+    }
+
+    static let maxDays = 366
+
+    let calendarService: any CalendarServiceProtocol
+    let clock: AssistantClock
+
+    @concurrent
+    func call(arguments: Arguments) async throws -> String {
+        let calendar = clock.calendar
+        logger.debug("getSchedule days=\(arguments.days) weekdays=\(arguments.weekdays.count)")
+        let range: DayRange
+        switch DatePhrase.period(arguments.days, today: clock.now(), calendar: calendar) {
+        case .success(let resolved):
+            range = resolved
+        case .failure(let error):
+            return DateWording.problem(error, plural: true)
+        }
+        guard range.dayCount(calendar: calendar) <= Self.maxDays else {
+            return "That range is too long. Ask about a year or less."
+        }
+        let shifts = try await calendarService.loadShifts(from: range.first, to: range.endExclusive(calendar: calendar))
+        return ScheduleDigest.make(
+            shifts: shifts,
+            range: range,
+            weekdays: Set(arguments.weekdays.map(\.weekday)),
+            calendar: calendar
+        )
+        .render(calendar: calendar, locale: clock.locale)
+    }
+}
+
+// MARK: - getShiftTypes
+
+nonisolated struct GetShiftTypesTool: Tool {
+    let name = "getShiftTypes"
+    let description = "Lists the user's shift types with their symbol, hours and location."
+
+    @Generable
+    struct Arguments {}
+
+    let persistence: any PersistenceServiceProtocol
+
+    @concurrent
+    func call(arguments: Arguments) async throws -> String {
+        AssistantFormatting.shiftTypes(try await persistence.loadShiftTypes())
+    }
+}
+
+// MARK: - getChangeLog
+
+nonisolated struct GetChangeLogTool: Tool {
+    let name = "getChangeLog"
+    let description = "Lists the most recent changes made to the user's schedule, newest first."
+
+    @Generable
+    struct Arguments {
+        @Guide(.range(1...10))
+        let limit: Int
+    }
+
+    let persistence: any PersistenceServiceProtocol
+    let clock: AssistantClock
+
+    @concurrent
+    func call(arguments: Arguments) async throws -> String {
+        AssistantFormatting.changeLog(
+            try await persistence.loadChangeLogEntries(),
+            limit: arguments.limit,
+            calendar: clock.calendar,
+            locale: clock.locale
+        )
+    }
+}
+
+// MARK: - Drafting changes
+
+/// Shared tail of both drafting tools: post the draft or explain the failure.
+/// The wording matters: the model must not tell the user a change is ready
+/// unless it was actually drafted.
+nonisolated private func report(
+    _ result: Result<PendingChange, ProposalError>,
+    inbox: ProposalInbox,
+    clock: AssistantClock
+) async -> String {
+    switch result {
+    case .success(let change):
+        await inbox.post(change)
+        let summary = AssistantFormatting.describe(change, calendar: clock.calendar, locale: clock.locale)
+        return "Drafted: \(summary). Not applied yet. Tell the user to tap Confirm on the card to apply it."
+    case .failure(let error):
+        return "NOTHING was drafted and there is no card to confirm. \(error.message)"
+    }
+}
+
+/// Drafts an add, switch or delete for the user to confirm. It never writes:
+/// the draft goes to the `ProposalInbox`, and the app applies it only after
+/// the user taps Confirm.
+nonisolated struct ProposeChangeTool: Tool {
+    let name = "proposeChange"
+    let description = """
+        Drafts adding, switching or deleting a shift on one day, only when the user asks for that change \
+        or tells you about one, like "I picked up a night shift on Friday" (add). \
+        Never use it to answer a question. The user must confirm it before anything changes.
+        """
+
+    let parameters: GenerationSchema
+
+    let calendarService: any CalendarServiceProtocol
+    let inbox: ProposalInbox
+    let clock: AssistantClock
+    let shiftTypes: [ShiftType]
+
+    /// `shiftTypes` restricts the `shiftType` argument to these titles.
+    init(
+        shiftTypes: [ShiftType],
+        calendarService: any CalendarServiceProtocol,
+        inbox: ProposalInbox,
+        clock: AssistantClock
+    ) throws {
+        self.shiftTypes = shiftTypes
+        self.calendarService = calendarService
+        self.inbox = inbox
+        self.clock = clock
+        self.parameters = try Self.schema(titles: shiftTypes.map(\.title))
+    }
+
+    /// Kinds this tool drafts; undo and redo have their own tool.
+    static let kinds: [ChangeKind] = [.add, .switchType, .delete]
+
+    /// `day` and `shiftType` are required: the on-device model tends to leave
+    /// out optional properties, which made it draft nothing.
+    static func schema(titles: [String]) throws -> GenerationSchema {
+        let uniqueTitles = Array(Set(titles)).sorted()
+        let properties = [
+            DynamicGenerationSchema.Property(
+                name: "kind",
+                schema: DynamicGenerationSchema(name: "ChangeKind", anyOf: kinds.map(\.rawValue))
+            ),
+            DynamicGenerationSchema.Property(
+                name: "day",
+                description: DateWording.dayGuide,
+                schema: DynamicGenerationSchema(type: String.self)
+            ),
+            DynamicGenerationSchema.Property(
+                name: "shiftType",
+                description: "The new type for add or switchType; the shift to remove for delete",
+                schema: uniqueTitles.isEmpty
+                    ? DynamicGenerationSchema(type: String.self)
+                    : DynamicGenerationSchema(name: "ShiftTypeTitle", anyOf: uniqueTitles)
+            ),
+            DynamicGenerationSchema.Property(
+                name: "reason",
+                description: "The user's reason, if they gave one",
+                schema: DynamicGenerationSchema(type: String.self),
+                isOptional: true
+            )
+        ]
+        return try GenerationSchema(
+            root: DynamicGenerationSchema(name: "ProposeChangeArguments", properties: properties),
+            dependencies: []
+        )
+    }
+
+    @concurrent
+    func call(arguments: GeneratedContent) async throws -> String {
+        logger.debug("proposeChange arguments=\(arguments.jsonString)")
+        let rawKind = try arguments.value(String.self, forProperty: "kind")
+        guard let kind = ChangeKind(rawValue: rawKind), Self.kinds.contains(kind) else {
+            return "NOTHING was drafted. Unknown change kind \(rawKind)."
+        }
+        let dayWords = try arguments.value(String.self, forProperty: "day")
+        let shiftTypeName = try arguments.value(String.self, forProperty: "shiftType")
+        let reason = try arguments.value(String?.self, forProperty: "reason")
+
+        let calendar = clock.calendar
+        let day: Date
+        switch DatePhrase.day(dayWords, today: clock.now(), calendar: calendar) {
+        case .success(let resolved):
+            day = resolved
+        case .failure(let error):
+            return "NOTHING was drafted and there is no card to confirm. \(DateWording.problem(error, plural: false))"
+        }
+        let end = calendar.date(byAdding: .day, value: 1, to: day) ?? day
+        let shiftsOnDay = try await calendarService.loadShifts(from: day, to: end)
+            .filter { calendar.isDate($0.date, inSameDayAs: day) }
+
+        let result = ChangeProposal.draft(
+            ChangeProposal.Request(kind: kind, day: day, shiftTypeName: shiftTypeName, reason: reason),
+            shiftsOnDay: shiftsOnDay,
+            shiftTypes: shiftTypes,
+            undoStack: [],
+            redoStack: [],
+            dayLabel: ScheduleDigest.dayLabel(day, calendar: calendar, locale: clock.locale)
+        )
+        return await report(result, inbox: inbox, clock: clock)
+    }
+}
+
+/// Drafts undoing or redoing the most recent change, for the user to confirm.
+nonisolated struct ProposeUndoTool: Tool {
+    let name = "proposeUndo"
+    let description = "Drafts undoing or redoing the user's most recent schedule change. The user must confirm it."
+
+    @Generable
+    enum Direction {
+        case undo
+        case redo
+    }
+
+    @Generable
+    struct Arguments {
+        let direction: Direction
+    }
+
+    let persistence: any PersistenceServiceProtocol
+    let inbox: ProposalInbox
+    let clock: AssistantClock
+
+    @concurrent
+    func call(arguments: Arguments) async throws -> String {
+        let (undoStack, redoStack) = try await persistence.loadUndoRedoStacks()
+        let kind: ChangeKind = arguments.direction == .undo ? .undo : .redo
+        let result = ChangeProposal.draft(
+            ChangeProposal.Request(kind: kind, day: nil, shiftTypeName: nil, reason: nil),
+            shiftsOnDay: [],
+            shiftTypes: [],
+            undoStack: undoStack,
+            redoStack: redoStack,
+            dayLabel: ""
+        )
+        return await report(result, inbox: inbox, clock: clock)
+    }
+}

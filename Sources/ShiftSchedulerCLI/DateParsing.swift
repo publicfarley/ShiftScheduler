@@ -9,19 +9,12 @@ enum DateParsing {
         let trimmed = input.trimmingCharacters(in: .whitespaces).lowercased()
         let today = calendar.startOfDay(for: now)
 
-        switch trimmed {
-        case "today":
-            return today
-        case "tomorrow":
-            return calendar.date(byAdding: .day, value: 1, to: today) ?? today
-        case "yesterday":
-            return calendar.date(byAdding: .day, value: -1, to: today) ?? today
-        default:
-            break
-        }
-
-        if let relative = parseRelative(trimmed, calendar: calendar, from: today) {
-            return relative
+        if let reference = dayReference(trimmed) {
+            do {
+                return try reference.resolve(today: today, calendar: calendar)
+            } catch {
+                throw CLIError.invalidDate(input)
+            }
         }
 
         let formatter = DateFormatter()
@@ -30,6 +23,11 @@ enum DateParsing {
         formatter.calendar = calendar
         if let date = formatter.date(from: trimmed) {
             return calendar.startOfDay(for: date)
+        }
+
+        // Plain-English days: "saturday", "next friday", "december 25", "in 3 days".
+        if case .success(let date) = DatePhrase.day(input, today: today, calendar: calendar) {
+            return date
         }
 
         throw CLIError.invalidDate(input)
@@ -46,8 +44,14 @@ enum DateParsing {
         return HourMinuteTime(hour: hour, minute: minute)
     }
 
-    /// Parses +Nd/-Nd (days) and +Nw/-Nw (weeks) offsets from today.
-    private static func parseRelative(_ input: String, calendar: Calendar, from today: Date) -> Date? {
+    /// Maps today/tomorrow/yesterday and +Nd/-Nd/+Nw/-Nw offsets to a DayReference.
+    private static func dayReference(_ input: String) -> DayReference? {
+        switch input {
+        case "today": return .today
+        case "tomorrow": return .tomorrow
+        case "yesterday": return .yesterday
+        default: break
+        }
         guard input.count >= 3 else { return nil }
         let sign: Int
         switch input.first {
@@ -55,15 +59,11 @@ enum DateParsing {
         case "-": sign = -1
         default: return nil
         }
-        let unit = input.last
         guard let amount = Int(input.dropFirst().dropLast()), amount >= 0 else { return nil }
-        switch unit {
-        case "d":
-            return calendar.date(byAdding: .day, value: sign * amount, to: today)
-        case "w":
-            return calendar.date(byAdding: .day, value: sign * amount * 7, to: today)
-        default:
-            return nil
+        switch input.last {
+        case "d": return .inDays(sign * amount)
+        case "w": return .inDays(sign * amount * 7)
+        default: return nil
         }
     }
 }

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     var reduxStore: Store<AppState, AppAction>
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         // Check initialization error first (prevents app startup entirely)
@@ -88,6 +89,19 @@ struct ContentView: View {
                         }
                     }
                     .tabViewStyle(.sidebarAdaptable)
+                    // A sheet in compact width (iPhone), a side column on iPad.
+                    .inspector(isPresented: Binding(
+                        get: { reduxStore.state.assistant.isPresented },
+                        set: { isPresented in
+                            guard isPresented != reduxStore.state.assistant.isPresented else { return }
+                            Task {
+                                await reduxStore.dispatch(action: .assistant(.sheetToggled(isPresented)))
+                            }
+                        }
+                    )) {
+                        AssistantView()
+                            .environment(\.reduxStore, reduxStore)
+                    }
                 }
                 .environment(\.reduxStore, reduxStore)
                 .disabled(!reduxStore.state.isNameConfigured)
@@ -103,6 +117,14 @@ struct ContentView: View {
             .onAppear {
                 Task {
                     await reduxStore.dispatch(action: .appLifecycle(.onAppAppear))
+                    await reduxStore.dispatch(action: .assistant(.availabilityRequested))
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                // Apple Intelligence can be turned on or finish downloading while the app is away.
+                guard phase == .active else { return }
+                Task {
+                    await reduxStore.dispatch(action: .assistant(.availabilityRequested))
                 }
             }
         }

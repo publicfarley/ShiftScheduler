@@ -16,6 +16,7 @@ func appReducer(state: AppState, action: AppAction) -> AppState {
 
     case .schedule(let action):
         state.schedule = scheduleReducer(state: state.schedule, action: action)
+        state.assistant = assistantReducer(state: state.assistant, scheduleAction: action)
 
     case .shiftTypes(let action):
         state.shiftTypes = shiftTypesReducer(state: state.shiftTypes, action: action)
@@ -28,6 +29,9 @@ func appReducer(state: AppState, action: AppAction) -> AppState {
 
     case .settings(let action):
         state.settings = settingsReducer(state: state.settings, action: action)
+
+    case .assistant(let action):
+        state.assistant = assistantReducer(state: state.assistant, action: action)
     }
 
     return state

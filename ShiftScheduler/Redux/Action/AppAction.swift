@@ -23,6 +23,9 @@ enum AppAction: Equatable {
     /// Settings feature actions
     case settings(SettingsAction)
 
+    /// Assistant chat actions
+    case assistant(AssistantAction)
+
     static func == (lhs: AppAction, rhs: AppAction) -> Bool {
         switch (lhs, rhs) {
         case (.appLifecycle(let a), .appLifecycle(let b)):
@@ -38,6 +41,8 @@ enum AppAction: Equatable {
         case (.changeLog(let a), .changeLog(let b)):
             return a == b
         case (.settings(let a), .settings(let b)):
+            return a == b
+        case (.assistant(let a), .assistant(let b)):
             return a == b
         default:
             return false

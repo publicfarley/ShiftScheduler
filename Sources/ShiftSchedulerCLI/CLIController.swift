@@ -86,45 +86,30 @@ final class CLIController {
 
     func resolveShiftType(_ reference: String) async throws -> ShiftType {
         let types = try await persistence.loadShiftTypes()
-        if let id = UUID(uuidString: reference), let match = types.first(where: { $0.id == id }) {
-            return match
+        switch ReferenceResolver.shiftType(reference, in: types) {
+        case .success(let type):
+            return type
+        case .failure(.notFound):
+            throw CLIError.shiftTypeNotFound(reference)
+        case .failure(.ambiguous(_, let candidates)):
+            throw CLIError.ambiguous(kind: "shift type", reference: reference, candidates: Self.describe(candidates))
         }
-        let titleMatches = types.filter { $0.title.caseInsensitiveCompare(reference) == .orderedSame }
-        if titleMatches.count == 1 { return titleMatches[0] }
-        if titleMatches.count > 1 {
-            throw CLIError.ambiguous(
-                kind: "shift type",
-                reference: reference,
-                candidates: titleMatches.map { "\($0.id.uuidString)  \($0.title)" }
-            )
-        }
-        let symbolMatches = types.filter { $0.symbol == reference }
-        if symbolMatches.count == 1 { return symbolMatches[0] }
-        if symbolMatches.count > 1 {
-            throw CLIError.ambiguous(
-                kind: "shift type",
-                reference: reference,
-                candidates: symbolMatches.map { "\($0.id.uuidString)  \($0.title)" }
-            )
-        }
-        throw CLIError.shiftTypeNotFound(reference)
     }
 
     func resolveLocation(_ reference: String) async throws -> Location {
         let locations = try await persistence.loadLocations()
-        if let id = UUID(uuidString: reference), let match = locations.first(where: { $0.id == id }) {
-            return match
+        switch ReferenceResolver.location(reference, in: locations) {
+        case .success(let location):
+            return location
+        case .failure(.notFound):
+            throw CLIError.locationNotFound(reference)
+        case .failure(.ambiguous(_, let candidates)):
+            throw CLIError.ambiguous(kind: "location", reference: reference, candidates: Self.describe(candidates))
         }
-        let nameMatches = locations.filter { $0.name.caseInsensitiveCompare(reference) == .orderedSame }
-        if nameMatches.count == 1 { return nameMatches[0] }
-        if nameMatches.count > 1 {
-            throw CLIError.ambiguous(
-                kind: "location",
-                reference: reference,
-                candidates: nameMatches.map { "\($0.id.uuidString)  \($0.name)" }
-            )
-        }
-        throw CLIError.locationNotFound(reference)
+    }
+
+    private static func describe(_ candidates: [ReferenceResolver.Candidate]) -> [String] {
+        candidates.map { "\($0.id.uuidString)  \($0.name)" }
     }
 
     func findShift(eventIdentifier: String) async throws -> ScheduledShift {

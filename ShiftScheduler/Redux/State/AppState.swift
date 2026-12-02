@@ -50,6 +50,9 @@ struct AppState: Equatable {
 
     /// Settings feature state
     var settings: SettingsState = SettingsState()
+
+    /// Assistant chat state
+    var assistant: AssistantState = AssistantState()
 }
 
 // MARK: - Today State

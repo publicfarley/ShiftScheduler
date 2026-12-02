@@ -115,6 +115,7 @@ struct TodayView: View {
                     // With no title there's nothing for the bar to show; hide it so the
                     // cards start at the top instead of under an empty bar.
                     .toolbar(layoutMode == .split ? .hidden : .automatic, for: .navigationBar)
+                    .assistantButton()
                 }
             }
             .sheet(

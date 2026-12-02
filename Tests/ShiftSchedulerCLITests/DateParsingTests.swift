@@ -36,6 +36,15 @@ struct DateParsingTests {
         #expect(try DateParsing.parseDate("-1w", calendar: Self.calendar, now: now) == (try Self.date(2026, 10, 21)))
     }
 
+    @Test("Plain-English days parse relative to the injected clock")
+    func phrases() throws {
+        let now = try Self.date(2026, 10, 28) // a Wednesday
+        #expect(try DateParsing.parseDate("saturday", calendar: Self.calendar, now: now) == (try Self.date(2026, 10, 31)))
+        #expect(try DateParsing.parseDate("next friday", calendar: Self.calendar, now: now) == (try Self.date(2026, 10, 30)))
+        #expect(try DateParsing.parseDate("December 25", calendar: Self.calendar, now: now) == (try Self.date(2026, 12, 25)))
+        #expect(try DateParsing.parseDate("in 3 days", calendar: Self.calendar, now: now) == (try Self.date(2026, 10, 31)))
+    }
+
     @Test("Text that is not a date throws invalidDate")
     func invalid() throws {
         let now = try Self.date(2026, 10, 28)

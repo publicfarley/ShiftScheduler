@@ -10,6 +10,7 @@ public final class ServiceContainer {
     private lazy var _persistenceService: PersistenceServiceProtocol = PersistenceService()
     private lazy var _currentDayService: CurrentDayServiceProtocol = CurrentDayService()
     private lazy var _timeChangeService: TimeChangeServiceProtocol = TimeChangeService()
+    private lazy var _assistantService: AssistantServiceProtocol = AssistantService()
 
     // MARK: - Public Service Accessors
 
@@ -56,6 +57,11 @@ public final class ServiceContainer {
         _timeChangeService
     }
 
+    /// Get the on-device assistant service instance
+    var assistantService: AssistantServiceProtocol {
+        _assistantService
+    }
+
     // MARK: - Initialization
 
     /// Create a new service container with production services
@@ -66,11 +72,13 @@ public final class ServiceContainer {
         calendarService: CalendarServiceProtocol,
         persistenceService: PersistenceServiceProtocol,
         currentDayService: CurrentDayServiceProtocol,
-        timeChangeService: TimeChangeServiceProtocol) {
+        timeChangeService: TimeChangeServiceProtocol,
+        assistantService: AssistantServiceProtocol = MockAssistantService()) {
         self._calendarService = calendarService
         self._persistenceService = persistenceService
         self._currentDayService = currentDayService
         self._timeChangeService = timeChangeService
+        self._assistantService = assistantService
     }
 
     // MARK: - Test Helpers

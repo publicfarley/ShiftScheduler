@@ -12,6 +12,7 @@ let baseMiddlewares: [Middleware<AppState, AppAction>] = [
     changeLogMiddleware,
     settingsMiddleware,
     calendarAuditMiddleware,
+    assistantMiddleware,
     mockDataModeMiddleware
 ]
 
@@ -26,6 +27,7 @@ let productionMiddlewares: [Middleware<AppState, AppAction>] = [
     changeLogMiddleware,
     settingsMiddleware,
     calendarAuditMiddleware,
+    assistantMiddleware,
     mockDataModeMiddleware
 ]
 

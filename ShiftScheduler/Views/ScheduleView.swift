@@ -80,6 +80,7 @@ struct ScheduleView: View {
                 LoadingOverlayView(message: "Loading additional shifts...")
             }
         }
+        .assistantButton()
         .sheet(
             isPresented: Binding(
                 get: { store.state.schedule.showAddShiftSheet },

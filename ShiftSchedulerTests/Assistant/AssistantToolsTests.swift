@@ -1,0 +1,220 @@
+import Testing
+import Foundation
+import FoundationModels
+@testable import ShiftScheduler
+
+/// Calls each tool directly against mock services with a fixed clock.
+/// No language model is involved.
+@Suite("Assistant tools")
+@MainActor
+struct AssistantToolsTests {
+    private static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        calendar.firstWeekday = 1
+        return calendar
+    }
+
+    private static func date(_ month: Int, _ day: Int, hour: Int = 0) throws -> Date {
+        try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour)))
+    }
+
+    /// Tuesday, December 1, 2026 at 15:00 UTC.
+    private static func clock() throws -> AssistantClock {
+        let now = try date(12, 1, hour: 15)
+        return AssistantClock(now: { now }, calendar: calendar, locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    private static let general = LocationBuilder(name: "General", address: "1 Main St").build()
+    private static let day = ShiftTypeBuilder(
+        symbol: "D",
+        duration: .specified(.scheduled(from: HourMinuteTime(hour: 7, minute: 0), to: HourMinuteTime(hour: 19, minute: 0))),
+        title: "Day",
+        location: general
+    ).build()
+    private static let night = ShiftTypeBuilder(
+        symbol: "N",
+        duration: .specified(.scheduled(from: HourMinuteTime(hour: 19, minute: 0), to: HourMinuteTime(hour: 7, minute: 0))),
+        title: "Night",
+        location: general
+    ).build()
+
+    private static func shift(_ type: ShiftType, _ month: Int, _ day: Int, id: String) throws -> ScheduledShift {
+        ScheduledShift(eventIdentifier: id, shiftType: type, date: try date(month, day))
+    }
+
+    private static func calendarService(_ shifts: [ScheduledShift]) -> MockCalendarService {
+        let service = MockCalendarService()
+        service.mockShifts = shifts
+        return service
+    }
+
+    private static func persistence(types: [ShiftType] = [day, night]) -> MockPersistenceService {
+        let service = MockPersistenceService()
+        service.mockShiftTypes = types
+        return service
+    }
+
+    // MARK: - getSchedule
+
+    @Test("getSchedule resolves the upcoming Saturday and reports its shift")
+    func scheduleForSaturday() async throws {
+        let tool = GetScheduleTool(
+            calendarService: Self.calendarService([try Self.shift(Self.night, 12, 5, id: "sat")]),
+            clock: try Self.clock()
+        )
+        let output = try await tool.call(arguments: .init(days: "saturday", weekdays: []))
+        #expect(output == """
+        Sat, Dec 5, 2026 to Sat, Dec 5, 2026 (1 day)
+        Sat, Dec 5, 2026: Night (N) 19:00–07:00 at General
+        Totals: Night (N) 1; days off 0
+        """)
+    }
+
+    @Test("getSchedule counts a whole month in code")
+    func scheduleForMonth() async throws {
+        let shifts = try [4, 5, 12].map { try Self.shift(Self.night, 12, $0, id: "n\($0)") }
+            + [try Self.shift(Self.day, 12, 31, id: "d31"), try Self.shift(Self.day, 1, 1, id: "jan")]
+        let tool = GetScheduleTool(calendarService: Self.calendarService(shifts), clock: try Self.clock())
+        let output = try await tool.call(arguments: .init(days: "December", weekdays: []))
+        #expect(output.hasSuffix("Totals: Night (N) 3, Day (D) 1; days off 27"))
+    }
+
+    @Test("getSchedule turns an impossible date into a message instead of throwing")
+    func scheduleBadDate() async throws {
+        let tool = GetScheduleTool(calendarService: Self.calendarService([]), clock: try Self.clock())
+        let output = try await tool.call(arguments: .init(days: "February 30 2026", weekdays: []))
+        #expect(output == "2026-2-30 is not a real date")
+    }
+
+    @Test("getSchedule asks for other wording when it can't read the days")
+    func scheduleUnreadable() async throws {
+        let tool = GetScheduleTool(calendarService: Self.calendarService([]), clock: try Self.clock())
+        let output = try await tool.call(arguments: .init(days: "whenever", weekdays: []))
+        #expect(output == "I couldn't tell which days \"whenever\" means. Ask the user to say it like \"this week\", \"January\" or \"Dec 1 to Dec 14\".")
+    }
+
+    @Test("getSchedule refuses ranges over a year")
+    func scheduleTooLong() async throws {
+        let tool = GetScheduleTool(calendarService: Self.calendarService([]), clock: try Self.clock())
+        let output = try await tool.call(arguments: .init(days: "next 400 days", weekdays: []))
+        #expect(output == "That range is too long. Ask about a year or less.")
+    }
+
+    // MARK: - getShiftTypes / getChangeLog
+
+    @Test("getShiftTypes lists each type on one line, sorted by title")
+    func shiftTypes() async throws {
+        let output = try await GetShiftTypesTool(persistence: Self.persistence(types: [Self.night, Self.day])).call(arguments: .init())
+        #expect(output == "Day (D) 07:00–19:00 at General\nNight (N) 19:00–07:00 at General")
+    }
+
+    @Test("getChangeLog returns the newest entries first, up to the limit")
+    func changeLog() async throws {
+        let persistence = Self.persistence()
+        persistence.mockChangeLogEntries = [
+            ChangeLogEntry(timestamp: try Self.date(11, 30), userId: UUID(), userDisplayName: "Sam", changeType: .created,
+                           scheduledShiftDate: try Self.date(12, 3), newShiftSnapshot: ShiftSnapshot(from: Self.day)),
+            ChangeLogEntry(timestamp: try Self.date(12, 1), userId: UUID(), userDisplayName: "Sam", changeType: .switched,
+                           scheduledShiftDate: try Self.date(12, 4), oldShiftSnapshot: ShiftSnapshot(from: Self.night),
+                           newShiftSnapshot: ShiftSnapshot(from: Self.day), reason: "swap")
+        ]
+        let tool = GetChangeLogTool(persistence: persistence, clock: try Self.clock())
+        #expect(try await tool.call(arguments: .init(limit: 1)) == "Fri, Dec 4, 2026: Switched Night → Day by Sam (swap)")
+    }
+
+    // MARK: - proposeChange
+
+    private static func propose(
+        _ properties: KeyValuePairs<String, any ConvertibleToGeneratedContent>,
+        shifts: [ScheduledShift] = []
+    ) async throws -> (output: String, drafted: PendingChange?, calendar: MockCalendarService) {
+        let calendarService = Self.calendarService(shifts)
+        let inbox = ProposalInbox()
+        let tool = try ProposeChangeTool(
+            shiftTypes: [Self.day, Self.night],
+            calendarService: calendarService,
+            inbox: inbox,
+            clock: try Self.clock()
+        )
+        let output = try await tool.call(arguments: GeneratedContent(properties: properties))
+        return (output, await inbox.take(), calendarService)
+    }
+
+    @Test("proposeChange drafts a switch on the upcoming Friday and writes nothing")
+    func proposeSwitch() async throws {
+        let friday = try Self.shift(Self.night, 12, 4, id: "fri")
+        let result = try await Self.propose(
+            ["kind": "switchType", "day": "friday", "shiftType": "Day", "reason": "swapped with Sam"],
+            shifts: [friday]
+        )
+        #expect(result.drafted == .switchType(shift: friday, to: Self.day, reason: "swapped with Sam"))
+        #expect(result.output == "Drafted: Switch Fri, Dec 4, 2026 from Night to Day. Not applied yet. Tell the user to tap Confirm on the card to apply it.")
+        #expect(result.calendar.updateShiftEventCallCount == 0)
+        #expect(result.calendar.createShiftEventCallCount == 0)
+        #expect(result.calendar.deleteShiftEventCallCount == 0)
+    }
+
+    @Test("proposeChange only looks at shifts starting on the target day")
+    func proposeIgnoresNeighbours() async throws {
+        let saturday = try Self.shift(Self.night, 12, 5, id: "sat")
+        let result = try await Self.propose(
+            ["kind": "delete", "day": "friday", "shiftType": "Night"],
+            shifts: [saturday]
+        )
+        #expect(result.drafted == nil)
+        #expect(result.output == "NOTHING was drafted and there is no card to confirm. There is no shift on Fri, Dec 4, 2026.")
+    }
+
+    @Test("proposeChange drafts nothing when it can't read the day")
+    func proposeUnreadableDay() async throws {
+        let result = try await Self.propose(["kind": "add", "day": "someday soon", "shiftType": "Day"])
+        #expect(result.drafted == nil)
+        #expect(result.output == "NOTHING was drafted and there is no card to confirm. I couldn't tell which day \"someday soon\" means. Ask the user to say it like \"Friday\" or \"December 20\".")
+    }
+
+    @Test("proposeChange drafts an add on a date written out in words")
+    func proposeAddOnDate() async throws {
+        let result = try await Self.propose(["kind": "add", "day": "December 20", "shiftType": "Night"])
+        #expect(result.drafted == .add(date: try Self.date(12, 20), shiftType: Self.night, notes: nil))
+    }
+
+    @Test("proposeChange refuses undo, which has its own tool")
+    func proposeChangeRejectsUndo() async throws {
+        let result = try await Self.propose(["kind": "undo", "day": "today", "shiftType": "Day"])
+        #expect(result.drafted == nil)
+        #expect(result.output.hasPrefix("NOTHING was drafted."))
+    }
+
+    @Test("proposeUndo drafts an undo from the persisted undo stack, and reports an empty redo stack")
+    func proposeUndo() async throws {
+        let persistence = Self.persistence()
+        let entry = ChangeLogEntry(timestamp: try Self.date(12, 1), userId: UUID(), userDisplayName: "Sam", changeType: .created,
+                                   scheduledShiftDate: try Self.date(12, 3), newShiftSnapshot: ShiftSnapshot(from: Self.day))
+        persistence.mockUndoStack = [entry]
+        let inbox = ProposalInbox()
+        let tool = ProposeUndoTool(persistence: persistence, inbox: inbox, clock: try Self.clock())
+
+        let undo = try await tool.call(arguments: .init(direction: .undo))
+        #expect(await inbox.take() == .undo(entry))
+        #expect(undo.hasPrefix("Drafted: Undo: Created Day on Thu, Dec 3, 2026."))
+
+        let redo = try await tool.call(arguments: .init(direction: .redo))
+        #expect(await inbox.take() == nil)
+        #expect(redo == "NOTHING was drafted and there is no card to confirm. There is nothing to redo.")
+    }
+
+    @Test("The shiftType argument is limited to the user's shift type titles")
+    func schemaListsTitles() throws {
+        let schema = try ProposeChangeTool.schema(titles: ["Night", "Day", "Night"])
+        let description = schema.debugDescription
+        #expect(description.contains("Day"))
+        #expect(description.contains("Night"))
+        #expect(description.contains("switchType"))
+    }
+
+    @Test("With no shift types the schema still builds")
+    func schemaWithoutTypes() throws {
+        _ = try ProposeChangeTool.schema(titles: [])
+    }
+}
