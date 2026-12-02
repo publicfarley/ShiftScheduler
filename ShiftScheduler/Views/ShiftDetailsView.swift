@@ -189,7 +189,6 @@ struct ShiftDetailsView: View {
 
     // MARK: - Content Views
 
-    @ViewBuilder
     private func shiftContentView(for currentShift: ScheduledShift) -> some View {
         let edited = currentDraft(for: currentShift)
         let isSick = edited.isSickDay

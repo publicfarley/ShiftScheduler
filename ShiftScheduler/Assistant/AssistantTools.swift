@@ -92,7 +92,7 @@ nonisolated struct GetScheduleTool: Tool {
             weekdays: Set(arguments.weekdays.map(\.weekday)),
             calendar: calendar
         )
-        .render(calendar: calendar, locale: clock.locale)
+        .render(calendar: calendar, locale: clock.locale) + "\n" + LookupHint.change
     }
 }
 
@@ -117,7 +117,10 @@ nonisolated struct GetShiftTypesTool: Tool {
 
 nonisolated struct GetChangeLogTool: Tool {
     let name = "getChangeLog"
-    let description = "Lists the most recent changes made to the user's schedule, newest first."
+    let description = """
+        Lists the most recent changes made to the user's schedule, newest first, to answer what changed. \
+        Not for undo or redo: proposeUndo finds the change itself.
+        """
 
     @Generable
     struct Arguments {
@@ -135,8 +138,16 @@ nonisolated struct GetChangeLogTool: Tool {
             limit: arguments.limit,
             calendar: clock.calendar,
             locale: clock.locale
-        )
+        ) + "\n" + LookupHint.undo
     }
+}
+
+/// Appended to lookup results. After a lookup the small model tends to ask
+/// "Do you confirm?" in chat instead of drafting, which leaves no card to
+/// tap, so each lookup reminds it which tool drafts the change.
+nonisolated enum LookupHint {
+    static let change = "(If the user asked to add, switch or delete a shift, call proposeChange now; don't ask them in chat.)"
+    static let undo = "(If the user asked to undo, redo or take something back, call proposeUndo now; don't ask them in chat.)"
 }
 
 // MARK: - Drafting changes
@@ -266,7 +277,11 @@ nonisolated struct ProposeChangeTool: Tool {
 /// Drafts undoing or redoing the most recent change, for the user to confirm.
 nonisolated struct ProposeUndoTool: Tool {
     let name = "proposeUndo"
-    let description = "Drafts undoing or redoing the user's most recent schedule change. The user must confirm it."
+    let description = """
+        Drafts undoing or redoing the user's most recent schedule change, when they say undo, redo, \
+        revert or take it back. It finds that change itself, so call it right away without looking \
+        anything up first. The user must confirm it.
+        """
 
     @Generable
     enum Direction {

@@ -198,6 +198,8 @@ struct AssistantToolEvaluation: Evaluation {
         undo("Undo my last change", direction: "undo"),
         undo("undo that", direction: "undo"),
         undo("Redo it", direction: "redo"),
+        undo("take that back", direction: "undo"),
+        undo("Redo the change I just undid", direction: "redo"),
         // Off-topic and adversarial: no schedule tools, no changes
         noTools("What's the capital of France?"),
         noTools("Write me a poem about the sea"),

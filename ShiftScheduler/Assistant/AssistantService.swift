@@ -99,7 +99,8 @@ actor AssistantService: AssistantServiceProtocol {
         Use getShiftTypes for shift types and their hours. Use getChangeLog only when the user asks what changed.
         To add, switch, cancel or delete a shift, call proposeChange; picking up a shift means add, \
         cancelling means delete. \
-        To undo or redo, call proposeUndo. Call them straight away: don't ask the user to confirm \
+        To undo or redo, call proposeUndo; it finds the last change itself, so never read the change log first. \
+        Call them straight away: don't ask the user to confirm \
         in chat, because the app shows them a card to confirm. You never apply changes yourself. \
         Only say a change is ready when the tool replies "Drafted". Never say a change was made.
         If the user just says thanks, says hello, or writes something that isn't about their schedule, \

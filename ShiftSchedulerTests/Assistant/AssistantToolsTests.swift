@@ -68,6 +68,7 @@ struct AssistantToolsTests {
         Sat, Dec 5, 2026 to Sat, Dec 5, 2026 (1 day)
         Sat, Dec 5, 2026: Night (N) 19:00–07:00 at General
         Totals: Night (N) 1; days off 0
+        \(LookupHint.change)
         """)
     }
 
@@ -77,7 +78,7 @@ struct AssistantToolsTests {
             + [try Self.shift(Self.day, 12, 31, id: "d31"), try Self.shift(Self.day, 1, 1, id: "jan")]
         let tool = GetScheduleTool(calendarService: Self.calendarService(shifts), clock: try Self.clock())
         let output = try await tool.call(arguments: .init(days: "December", weekdays: []))
-        #expect(output.hasSuffix("Totals: Night (N) 3, Day (D) 1; days off 27"))
+        #expect(output.hasSuffix("Totals: Night (N) 3, Day (D) 1; days off 27\n\(LookupHint.change)"))
     }
 
     @Test("getSchedule turns an impossible date into a message instead of throwing")
@@ -120,7 +121,7 @@ struct AssistantToolsTests {
                            newShiftSnapshot: ShiftSnapshot(from: Self.day), reason: "swap")
         ]
         let tool = GetChangeLogTool(persistence: persistence, clock: try Self.clock())
-        #expect(try await tool.call(arguments: .init(limit: 1)) == "Fri, Dec 4, 2026: Switched Night → Day by Sam (swap)")
+        #expect(try await tool.call(arguments: .init(limit: 1)) == "Fri, Dec 4, 2026: Switched Night → Day by Sam (swap)\n\(LookupHint.undo)")
     }
 
     // MARK: - proposeChange
