@@ -23,13 +23,24 @@ struct ScrollableMonthView: View {
     // Peek width for adjacent months (in points)
     private let peekWidth: CGFloat = 40
 
-    // Calculate natural height for calendar:
-    // Month header (~48pt) + Day names (~30pt) + 6 rows (324pt) + padding (24pt) = ~426pt
-    private let calendarHeight: CGFloat = 426
+    // Fallback height before any month has been measured:
+    // month header (~48pt) + day names (~30pt) + 6 rows (324pt) + padding (24pt)
+    private let fallbackCalendarHeight: CGFloat = 426
+
+    /// Measured card height per month; months span 4-6 week rows.
+    @State private var monthHeights: [Date: CGFloat] = [:]
+
+    /// The scroller hugs the visible month's card so there's no dead space above or below it.
+    private var visibleMonthHeight: CGFloat {
+        if let month = scrollPosition, let height = monthHeights[month] {
+            return height
+        }
+        return monthHeights.values.max() ?? fallbackCalendarHeight
+    }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: 16) {
+            LazyHStack(alignment: .top, spacing: 16) {
                 // Generate months: -12 to +12 months from today
                 ForEach(monthRange(), id: \.self) { month in
                     SingleMonthView(
@@ -43,6 +54,9 @@ struct ScrollableMonthView: View {
                         RoundedRectangle(cornerRadius: 16)
                             .strokeBorder(Color.blue.opacity(0.2), lineWidth: 1.5)
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        monthHeights[month] = height
+                    }
                     // Each month takes FULL container width minus padding
                     .containerRelativeFrame(.horizontal)
                     .id(month)
@@ -55,7 +69,8 @@ struct ScrollableMonthView: View {
         // Track the visible month by identity (not pixel offset) so it stays put when the
         // container width changes: rotation, iPad window resizing, sidebar show/hide.
         .scrollPosition(id: $scrollPosition)
-        .frame(height: calendarHeight + 40) // Add space for card padding
+        .frame(height: visibleMonthHeight, alignment: .top)
+        .animation(.easeInOut(duration: 0.25), value: visibleMonthHeight)
         // Keep adjacent-month peeks from drawing under the iPad sidebar or a split-view divider
         .clipped()
         .onAppear {
@@ -160,7 +175,7 @@ private struct SingleMonthView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 4)
 
-            // Calendar grid - 6 rows × 7 columns (42 cells total)
+            // Calendar grid - only as many week rows as the month needs
             LazyVGrid(columns: columns, spacing: 0) {
                 let cells = daysInMonth(month)
                 let dateIndices = Set(cells.compactMap { $0.date != nil ? $0.id : nil })
@@ -239,8 +254,8 @@ private struct SingleMonthView: View {
             }
         }
 
-        // Add empty cells to fill the last week (always 6 rows × 7 columns = 42 cells)
-        while days.count < 42 {
+        // Add empty cells to complete the last week
+        while !days.count.isMultiple(of: 7) {
             days.append(CalendarCell(index: cellId, date: nil))
             cellId += 1
         }

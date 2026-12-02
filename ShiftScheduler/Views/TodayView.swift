@@ -112,6 +112,9 @@ struct TodayView: View {
                     // Side by side, the Today and Tomorrow cards carry their own titles.
                     .navigationTitle(layoutMode == .split ? "" : "Today")
                     .navigationBarTitleDisplayMode(.inline)
+                    // With no title there's nothing for the bar to show; hide it so the
+                    // cards start at the top instead of under an empty bar.
+                    .toolbar(layoutMode == .split ? .hidden : .automatic, for: .navigationBar)
                 }
             }
             .sheet(
