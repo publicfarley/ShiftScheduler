@@ -33,7 +33,6 @@
 		FD1BC81D1B12115EE7889EA1 /* Exceptions for "ShiftScheduler/Redux/Services" folder in "ShiftSchedulerCLI" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				ServiceContainer.swift,
 				MockData/MockDataCalendarService.swift,
 				MockData/MockDataPersistenceService.swift,
 				MockData/MockDataSet.swift,
@@ -41,6 +40,7 @@
 				Mocks/MockCurrentDayService.swift,
 				Mocks/MockPersistenceService.swift,
 				Mocks/MockShiftSwitchService.swift,
+				ServiceContainer.swift,
 			);
 			target = 7089690810B8BE50CA0A227A /* ShiftSchedulerCLI */;
 		};
@@ -49,36 +49,26 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		134DC4B00234387812192904 /* ShiftScheduler/Persistence */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
 			path = ShiftScheduler/Persistence;
 			sourceTree = "<group>";
 		};
 		270A63D05903A8369DF49C10 /* ShiftScheduler/Protocols */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
 			path = ShiftScheduler/Protocols;
 			sourceTree = "<group>";
 		};
 		441374D10EBBED4394E9F819 /* Sources/ShiftSchedulerCLI */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
 			path = Sources/ShiftSchedulerCLI;
 			sourceTree = "<group>";
 		};
 		54CB606A9A03C80AA251D797 /* ShiftScheduler/Repositories */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
 			path = ShiftScheduler/Repositories;
 			sourceTree = "<group>";
 		};
 		68646DC30864DB21B75B72A8 /* ShiftScheduler/Models */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
 			path = ShiftScheduler/Models;
 			sourceTree = "<group>";
 		};
@@ -92,36 +82,26 @@
 		};
 		AF5733ECB12A0563289C2442 /* ShiftScheduler/Redux/Errors */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
 			path = ShiftScheduler/Redux/Errors;
 			sourceTree = "<group>";
 		};
 		B4B284B02E7682320010D2E9 /* ShiftScheduler */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
 			path = ShiftScheduler;
 			sourceTree = "<group>";
 		};
 		B4B284BE2E7682340010D2E9 /* ShiftSchedulerTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
 			path = ShiftSchedulerTests;
 			sourceTree = "<group>";
 		};
 		D315BF7534ADA122188C896E /* ShiftScheduler/Domain */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
 			path = ShiftScheduler/Domain;
 			sourceTree = "<group>";
 		};
 		D71D3A277C4E20C68D2E9482 /* ShiftScheduler/Services */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
 			path = ShiftScheduler/Services;
 			sourceTree = "<group>";
 		};
@@ -216,15 +196,15 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				68646DC30864DB21B75B72A8 /* ShiftScheduler/Models */,
-				D315BF7534ADA122188C896E /* ShiftScheduler/Domain */,
 				134DC4B00234387812192904 /* ShiftScheduler/Persistence */,
-				54CB606A9A03C80AA251D797 /* ShiftScheduler/Repositories */,
 				270A63D05903A8369DF49C10 /* ShiftScheduler/Protocols */,
-				D71D3A277C4E20C68D2E9482 /* ShiftScheduler/Services */,
-				AF5733ECB12A0563289C2442 /* ShiftScheduler/Redux/Errors */,
 				441374D10EBBED4394E9F819 /* Sources/ShiftSchedulerCLI */,
+				54CB606A9A03C80AA251D797 /* ShiftScheduler/Repositories */,
+				68646DC30864DB21B75B72A8 /* ShiftScheduler/Models */,
 				7635C24D785023515707522A /* ShiftScheduler/Redux/Services */,
+				AF5733ECB12A0563289C2442 /* ShiftScheduler/Redux/Errors */,
+				D315BF7534ADA122188C896E /* ShiftScheduler/Domain */,
+				D71D3A277C4E20C68D2E9482 /* ShiftScheduler/Services */,
 			);
 			name = ShiftSchedulerCLI;
 			packageProductDependencies = (
@@ -283,7 +263,7 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 2600;
-				LastUpgradeCheck = 2610;
+				LastUpgradeCheck = 2730;
 				TargetAttributes = {
 					B4B284AD2E7682320010D2E9 = {
 						CreatedOnToolsVersion = 26.0;
@@ -384,6 +364,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = M8T74C3QWG;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -412,6 +393,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = M8T74C3QWG;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
