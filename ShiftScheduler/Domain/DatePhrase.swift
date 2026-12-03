@@ -210,6 +210,13 @@ nonisolated enum DatePhrase {
     /// December "January 5" is next month and "November 3" is last month.
     private static func calendarDate(_ words: [String], today: Date, calendar: Calendar) throws(DayReferenceError) -> Date? {
         if words.count == 1, let date = try isoDate(words[0], calendar: calendar) { return date }
+        // "Thu, Dec 3, 2026" or "friday december 4": the model copies day
+        // labels from the prompt and tool output, weekday first. The date
+        // decides; the weekday in front is dropped.
+        if words.count >= 2, weekday(words[0]) != nil,
+           let date = try calendarDate(Array(words.dropFirst()), today: today, calendar: calendar) {
+            return date
+        }
 
         var monthValue: Int?
         var dayValue: Int?
@@ -347,6 +354,12 @@ nonisolated enum DatePhrase {
         case ["last", "weekend"]: return try weekend(-1)
         case ["rest", "week"], ["rest", "this", "week"]: return through(try week(0))
         case ["rest", "month"], ["rest", "this", "month"]: return through(try month(0))
+        // Open questions ("my next shift", "upcoming", "next day off") name no
+        // days; look a month ahead, where the lookup reports the next shift
+        // and day off.
+        case ["next"], ["upcoming"], ["coming"], ["coming", "up"], ["soon"],
+             ["next", "day", "off"], ["next", "days", "off"], ["next", "off"], ["day", "off"], ["days", "off"]:
+            return DayRange(first: today, last: try add(29, .day, to: today, calendar: calendar))
         default: return nil
         }
     }

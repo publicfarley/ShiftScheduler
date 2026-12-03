@@ -120,6 +120,11 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
         return lines.joined(separator: "\n")
     }
 
+    /// "Night (N) 19:00–07:00 at General", with " [sick]" for a sick day.
+    static func summary(of shift: ScheduledShift) -> String {
+        describe(entry(for: shift))
+    }
+
     private static func describe(_ entry: Entry) -> String {
         var text = "\(entry.title) (\(entry.symbol))"
         if !entry.hours.isEmpty { text += " \(entry.hours)" }

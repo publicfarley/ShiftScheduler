@@ -86,13 +86,36 @@ nonisolated struct GetScheduleTool: Tool {
             return "That range is too long. Ask about a year or less."
         }
         let shifts = try await calendarService.loadShifts(from: range.first, to: range.endExclusive(calendar: calendar))
-        return ScheduleDigest.make(
+        let digest = ScheduleDigest.make(
             shifts: shifts,
             range: range,
             weekdays: Set(arguments.weekdays.map(\.weekday)),
             calendar: calendar
         )
-        .render(calendar: calendar, locale: clock.locale) + "\n" + LookupHint.change
+        .render(calendar: calendar, locale: clock.locale)
+        // A weekday filter ("my next Saturday shift") would make the next-shift line wrong.
+        var upcoming: String?
+        if arguments.weekdays.isEmpty {
+            upcoming = try await upcomingLines(for: range)
+        }
+        return [upcoming, digest, LookupHint.change].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    /// The current shift, next shift and next day off, for lookups that start
+    /// today ("today", "next 30 days", "this month" on the 1st, "next shift").
+    /// Worked out in code from the time now, so "When is my next shift?" never
+    /// depends on the model scanning day lines or knowing whether today's
+    /// shift is over.
+    private func upcomingLines(for range: DayRange) async throws -> String? {
+        let calendar = clock.calendar
+        let now = clock.now()
+        let today = calendar.startOfDay(for: now)
+        guard range.first == today else { return nil }
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        let end = calendar.date(byAdding: .day, value: UpcomingShifts.horizonDays, to: today) ?? today
+        let shifts = try await calendarService.loadShifts(from: yesterday, to: end)
+        return UpcomingShifts.make(shifts: shifts, now: now, calendar: calendar)
+            .render(now: now, calendar: calendar, locale: clock.locale)
     }
 }
 

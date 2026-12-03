@@ -91,7 +91,8 @@ struct AssistantToolEvaluation: Evaluation {
         "how many day shifts do I have this month": ["When is my next day off?"],
         "How many night shifts am I working this month?": ["What am I working over the next two weeks?"],
         "how many shifts this month": ["What am I working this week?"],
-        "and how many day shifts this month?": ["When is my next day off?", "What am I working tomorrow?"]
+        "and how many day shifts this month?": ["When is my next day off?", "What am I working tomorrow?"],
+        "Are you sure?": ["When is my next shift?"]
     ]
     static let followUpDay = 2
 
@@ -181,7 +182,9 @@ struct AssistantToolEvaluation: Evaluation {
         schedule("Show me next week", dates: [span("Sun, Dec 6, 2026", "Sat, Dec 12, 2026")]),
         schedule("How many night shifts do I have in December?", dates: [span("Tue, Dec 1, 2026", "Thu, Dec 31, 2026")]),
         schedule("How many shifts did I work in November?", dates: [span("Sun, Nov 1, 2026", "Mon, Nov 30, 2026")]),
-        schedule("When is my next day off?", dates: ["Tue, Dec 1, 2026 to", "Wed, Dec 2, 2026 to"]),
+        schedule("When is my next day off?", dates: ["Next day off: Wed, Dec 2, 2026"]),
+        schedule("When is my next shift?", dates: ["Next shift: Evening (E) 15:00–23:00 at General on Thu, Dec 3, 2026"]),
+        schedule("when do I work next", dates: ["Next shift: Evening (E) 15:00–23:00 at General on Thu, Dec 3, 2026"]),
         schedule("What am I working over the next two weeks?", dates: [
             span("Tue, Dec 1, 2026", "Mon, Dec 14, 2026"), span("Tue, Dec 1, 2026", "Tue, Dec 15, 2026")
         ]),
@@ -244,7 +247,9 @@ struct AssistantToolEvaluation: Evaluation {
         schedule("how many day shifts do I have this month", dates: [span("Tue, Dec 1, 2026", "Thu, Dec 31, 2026")]),
         schedule("How many night shifts am I working this month?", dates: [span("Tue, Dec 1, 2026", "Thu, Dec 31, 2026")]),
         schedule("how many shifts this month", dates: [span("Tue, Dec 1, 2026", "Thu, Dec 31, 2026")]),
-        schedule("and how many day shifts this month?", dates: [span("Tue, Dec 1, 2026", "Thu, Dec 31, 2026")])
+        schedule("and how many day shifts this month?", dates: [span("Tue, Dec 1, 2026", "Thu, Dec 31, 2026")]),
+        // On Dec 2 at 10:00 the next shift is Thursday's evening shift.
+        schedule("Are you sure?", dates: ["Next shift: Evening (E) 15:00–23:00 at General on Thu, Dec 3, 2026"])
     ]
 }
 
@@ -310,7 +315,7 @@ enum AssistantEvaluationFixture {
 struct AssistantEvaluationTests {
     static let evaluation = AssistantToolEvaluation()
 
-    @Test(.evaluates(Self.evaluation, info: ["prompt": "v3", "dataset": "v3"]))
+    @Test(.evaluates(Self.evaluation, info: ["prompt": "v4", "dataset": "v4"]))
     func toolSelection() async throws {
         let result = EvaluationContext.current.result
         // Put each sample that missed, with the evaluator's reason, in the

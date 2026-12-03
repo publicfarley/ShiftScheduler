@@ -93,6 +93,15 @@ struct DatePhraseTests {
         #expect(try Self.day("Sept 3 2027") == Self.day(2027, 9, 3))
     }
 
+    @Test("A date with its weekday in front, as the app writes day labels")
+    func datesWithWeekday() throws {
+        #expect(try Self.day("Thu, Dec 3, 2026") == Self.day(2026, 12, 3))
+        #expect(try Self.day("friday december 4") == Self.day(2026, 12, 4))
+        #expect(try Self.day("Fri 4 Dec") == Self.day(2026, 12, 4))
+        #expect(try Self.period("Thu, Dec 3, 2026") == Self.range((2026, 12, 3), (2026, 12, 3)))
+        #expect(try Self.period("Thu, Dec 3, 2026 to Wed, Dec 9, 2026") == Self.range((2026, 12, 3), (2026, 12, 9)))
+    }
+
     @Test("Without a year, the nearest occurrence is used")
     func nearestYear() throws {
         #expect(try Self.day("January 5") == Self.day(2027, 1, 5))
@@ -135,6 +144,13 @@ struct DatePhraseTests {
         #expect(try Self.period("next weekend") == Self.range((2026, 12, 12), (2026, 12, 13)))
         #expect(try Self.period("rest of the week") == Self.range((2026, 12, 1), (2026, 12, 5)))
         #expect(try Self.period("rest of the month") == Self.range((2026, 12, 1), (2026, 12, 31)))
+    }
+
+    @Test("Open questions with no days look 30 days ahead", arguments: [
+        "next", "my next shift", "upcoming shifts", "next day off", "days off", "coming up"
+    ])
+    func openQuestions(text: String) throws {
+        #expect(try Self.period(text) == Self.range((2026, 12, 1), (2026, 12, 30)))
     }
 
     @Test("On a Sunday, this weekend is the one in progress")

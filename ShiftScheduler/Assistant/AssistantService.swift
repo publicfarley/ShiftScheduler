@@ -95,7 +95,8 @@ actor AssistantService: AssistantServiceProtocol {
         "December 20", "this week" or "January". Never work out dates yourself.
         Use getSchedule for questions about shifts, days off, what the user is doing on a day, \
         or how many shifts there are. \
-        For open questions like the next day off, look at "next 30 days". \
+        For open questions like the next shift or the next day off, look at "next 30 days" and answer \
+        from its "Next shift" or "Next day off" line, which already accounts for the time now. \
         Use getShiftTypes for shift types and their hours. Use getChangeLog only when the user asks what changed.
         To add, switch, cancel or delete a shift, call proposeChange; picking up a shift means add, \
         cancelling means delete. \
