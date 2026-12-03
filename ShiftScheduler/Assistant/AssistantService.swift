@@ -158,7 +158,8 @@ actor AssistantService: AssistantServiceProtocol {
         _ = await inbox.take()
         do {
             let session = try await currentSession(for: sources)
-            for try await snapshot in session.streamResponse(to: Self.prompt(for: text, clock: clock)) {
+            let prompt = Self.prompt(for: text, clock: clock, isFollowUp: Self.hasEarlierTurns(session.transcript))
+            for try await snapshot in session.streamResponse(to: prompt) {
                 await onEvent(.partial(snapshot.content))
             }
             if let change = await inbox.take() {
@@ -213,9 +214,25 @@ actor AssistantService: AssistantServiceProtocol {
     }
 
     /// The prompt sent for a user message: today's date, then their words.
-    nonisolated static func prompt(for text: String, clock: AssistantClock) -> String {
+    /// Later in a chat the model tends to reuse an earlier lookup's days (a
+    /// "next 30 days" lookup answering "this month"), so follow-ups remind it
+    /// to look again. The first message goes without, because there the
+    /// reminder makes it look things up for "thanks" or "undo that".
+    nonisolated static func prompt(for text: String, clock: AssistantClock, isFollowUp: Bool = false) -> String {
         let today = ScheduleDigest.dayLabel(clock.now(), calendar: clock.calendar, locale: clock.locale)
-        return "Today is \(today).\n\(text)"
+        guard isFollowUp else { return "Today is \(today).\n\(text)" }
+        return """
+            Today is \(today). If this message asks about the schedule, look it up again, copying the \
+            days from this message only, never from earlier messages or answers.
+            \(text)
+            """
+    }
+
+    /// Whether the user has already sent a message in this session.
+    nonisolated static func hasEarlierTurns(_ transcript: Transcript) -> Bool {
+        transcript.contains { entry in
+            if case .prompt = entry { true } else { false }
+        }
     }
 
     private nonisolated static func map(_ error: LanguageModelError) -> AssistantError {

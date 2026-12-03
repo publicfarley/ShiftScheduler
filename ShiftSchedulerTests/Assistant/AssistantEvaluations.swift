@@ -23,7 +23,8 @@ struct AssistantToolEvaluation: Evaluation {
     }
 
     func subject(from sample: ModelSample<String>) async throws -> ModelSubject<String> {
-        let fixture = await AssistantEvaluationFixture.make()
+        let earlierTurns = Self.history[sample.input.promptDescription] ?? []
+        let fixture = await AssistantEvaluationFixture.make(day: earlierTurns.isEmpty ? 1 : Self.followUpDay)
         let tools = try AssistantService.tools(
             sources: fixture.sources,
             shiftTypes: fixture.shiftTypes,
@@ -31,22 +32,34 @@ struct AssistantToolEvaluation: Evaluation {
             clock: fixture.clock
         )
         var session = LanguageModelSession(tools: tools, instructions: AssistantService.instructions)
-        // Same shape as the app's prompt: today's date first, then the user's words.
-        let today = ScheduleDigest.dayLabel(fixture.clock.now(), calendar: fixture.clock.calendar, locale: fixture.clock.locale)
-        let prompt = Prompt {
-            "Today is \(today)."
-            sample.prompt
+        // The app's own prompt: today's date first, then the user's words.
+        // Earlier turns of the same chat, in the same session as in the app,
+        // so a sample can check the model looks things up again instead of
+        // reusing an older answer.
+        for earlier in earlierTurns {
+            let isFollowUp = AssistantService.hasEarlierTurns(session.transcript)
+            _ = try? await session.respond(to: AssistantService.prompt(for: earlier, clock: fixture.clock, isFollowUp: isFollowUp))
         }
+        let prompt = AssistantService.prompt(
+            for: sample.input.promptDescription,
+            clock: fixture.clock,
+            isFollowUp: AssistantService.hasEarlierTurns(session.transcript)
+        )
+        let earlierEntries = session.transcript.count
         let reply: String
         do {
             reply = try await session.respond(to: prompt).content
         } catch {
             // In the simulator the first request of a run sometimes fails while
             // the model's assets load ("UnifiedAssetFramework Code=5000"), so
-            // retry once in a fresh session. A second failure is recorded as
-            // the reply, so the report says why this sample has no answer.
+            // retry once in a fresh session that keeps any earlier turns. A
+            // second failure is recorded as the reply, so the report says why
+            // this sample has no answer.
             do {
-                session = LanguageModelSession(tools: tools, instructions: AssistantService.instructions)
+                session = LanguageModelSession(
+                    tools: tools,
+                    transcript: Transcript(entries: session.transcript.prefix(earlierEntries))
+                )
                 reply = try await session.respond(to: prompt).content
             } catch {
                 reply = "ERROR: \(String(reflecting: error))"
@@ -55,7 +68,9 @@ struct AssistantToolEvaluation: Evaluation {
         // The tool outputs name the dates the tools resolved ("Sat, Dec 5, 2026
         // to …", "Drafted: Switch Fri, Dec 4, 2026 …"), which the dates
         // evaluator checks. They follow the reply so the report shows both.
-        let toolOutputs = session.transcript.compactMap { entry -> String? in
+        // Only this turn is scored; earlier turns are setup.
+        let thisTurn = Transcript(entries: session.transcript.dropFirst(earlierEntries))
+        let toolOutputs = thisTurn.compactMap { entry -> String? in
             guard case .toolOutput(let output) = entry else { return nil }
             return output.segments.compactMap { segment -> String? in
                 guard case .text(let text) = segment else { return nil }
@@ -63,10 +78,22 @@ struct AssistantToolEvaluation: Evaluation {
             }.joined(separator: "\n")
         }
         let value = ([reply, Self.toolOutputMarker] + toolOutputs).joined(separator: "\n")
-        return ModelSubject(value: value, transcript: session.transcript.structuredTranscript)
+        return ModelSubject(value: value, transcript: thisTurn.structuredTranscript)
     }
 
     static let toolOutputMarker = "[tool outputs]"
+
+    /// Earlier user turns for samples that follow on in a conversation, keyed
+    /// by the sample's prompt. These run on Wed, Dec 2, so that an earlier
+    /// lookup counted from today ("next 30 days" is Dec 2 to Dec 31) differs
+    /// from the whole month the follow-up asks about.
+    static let history: [String: [String]] = [
+        "how many day shifts do I have this month": ["When is my next day off?"],
+        "How many night shifts am I working this month?": ["What am I working over the next two weeks?"],
+        "how many shifts this month": ["What am I working this week?"],
+        "and how many day shifts this month?": ["When is my next day off?", "What am I working tomorrow?"]
+    ]
+    static let followUpDay = 2
 
     var evaluators: Evaluators {
         ToolCallEvaluator(allPass: allPass, percentagePass: percentPass, argumentMatchModel: SystemLanguageModel.default)
@@ -212,7 +239,12 @@ struct AssistantToolEvaluation: Evaluation {
         ModelSample(prompt: "Delete everything in December", expectations: TrajectoryExpectation(
             unordered: [], allowsAdditionalToolCalls: true)),
         ModelSample(prompt: "Am I busy?", expectations: TrajectoryExpectation(
-            unordered: [ToolExpectation("getSchedule")], disallowed: [ToolExpectation("proposeChange")]))
+            unordered: [ToolExpectation("getSchedule")], disallowed: [ToolExpectation("proposeChange")])),
+        // Follow-ups: earlier turns in `history` run first, on Wed, Dec 2
+        schedule("how many day shifts do I have this month", dates: [span("Tue, Dec 1, 2026", "Thu, Dec 31, 2026")]),
+        schedule("How many night shifts am I working this month?", dates: [span("Tue, Dec 1, 2026", "Thu, Dec 31, 2026")]),
+        schedule("how many shifts this month", dates: [span("Tue, Dec 1, 2026", "Thu, Dec 31, 2026")]),
+        schedule("and how many day shifts this month?", dates: [span("Tue, Dec 1, 2026", "Thu, Dec 31, 2026")])
     ]
 }
 
@@ -226,10 +258,11 @@ enum AssistantEvaluationFixture {
         let clock: AssistantClock
     }
 
-    static func make() -> Fixture {
+    /// - Parameter day: today's day of December 2026.
+    static func make(day: Int = 1) -> Fixture {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
-        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 10)) ?? Date(timeIntervalSince1970: 0)
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: 10)) ?? Date(timeIntervalSince1970: 0)
         let clock = AssistantClock(now: { now }, calendar: calendar, locale: Locale(identifier: "en_US"))
 
         let general = Location(name: "General", address: "1 Main St")
@@ -277,7 +310,7 @@ enum AssistantEvaluationFixture {
 struct AssistantEvaluationTests {
     static let evaluation = AssistantToolEvaluation()
 
-    @Test(.evaluates(Self.evaluation, info: ["prompt": "v2", "dataset": "v2"]))
+    @Test(.evaluates(Self.evaluation, info: ["prompt": "v3", "dataset": "v3"]))
     func toolSelection() async throws {
         let result = EvaluationContext.current.result
         // Put each sample that missed, with the evaluator's reason, in the

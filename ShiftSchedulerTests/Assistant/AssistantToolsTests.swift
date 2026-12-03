@@ -218,4 +218,35 @@ struct AssistantToolsTests {
     func schemaWithoutTypes() throws {
         _ = try ProposeChangeTool.schema(titles: [])
     }
+
+    // MARK: - Prompt
+
+    @Test("The first message of a chat is today's date and the user's words")
+    func firstMessagePrompt() throws {
+        let prompt = AssistantService.prompt(for: "how many shifts this month", clock: try Self.clock())
+        #expect(prompt == "Today is Tue, Dec 1, 2026.\nhow many shifts this month")
+    }
+
+    @Test("A follow-up reminds the model to look the days up again from this message")
+    func followUpPrompt() throws {
+        let prompt = AssistantService.prompt(for: "how many shifts this month", clock: try Self.clock(), isFollowUp: true)
+        #expect(prompt == """
+            Today is Tue, Dec 1, 2026. If this message asks about the schedule, look it up again, copying the \
+            days from this message only, never from earlier messages or answers.
+            how many shifts this month
+            """)
+    }
+
+    @Test("A chat has earlier turns once the user has sent a message")
+    func earlierTurns() {
+        let instructions = Transcript.Entry.instructions(Transcript.Instructions(
+            segments: [.text(Transcript.TextSegment(content: "You are an assistant."))],
+            toolDefinitions: []
+        ))
+        let prompt = Transcript.Entry.prompt(Transcript.Prompt(
+            segments: [.text(Transcript.TextSegment(content: "When is my next day off?"))]
+        ))
+        #expect(!AssistantService.hasEarlierTurns(Transcript(entries: [instructions])))
+        #expect(AssistantService.hasEarlierTurns(Transcript(entries: [instructions, prompt])))
+    }
 }
