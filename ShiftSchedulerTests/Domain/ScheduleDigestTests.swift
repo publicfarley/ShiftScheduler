@@ -93,26 +93,70 @@ struct ScheduleDigestTests {
         #expect(digest.dayOffCount == 1)
     }
 
-    @Test("Render lists each day, hours, location, sick flag and totals")
+    @Test("Render describes each shift type once, then lists each day by symbol, sick flag and totals")
     func render() throws {
         let shifts = [
             try Self.shift(Self.day, 12, 1, sick: true),
             try Self.shift(Self.training, 12, 2),
             try Self.shift(Self.night, 12, 3, hour: 19),
-            try Self.shift(nil, 12, 4)
+            try Self.shift(nil, 12, 4),
+            try Self.shift(Self.day, 12, 6)
         ]
-        let range = DayRange(first: try Self.date(12, 1), last: try Self.date(12, 5))
+        let range = DayRange(first: try Self.date(12, 1), last: try Self.date(12, 6))
         let text = ScheduleDigest.make(shifts: shifts, range: range, calendar: Self.calendar)
             .render(calendar: Self.calendar, locale: Self.locale)
 
         #expect(text == """
-        Tue, Dec 1, 2026 to Sat, Dec 5, 2026 (5 days)
-        Tue, Dec 1, 2026: Day (D) 07:00–19:00 at General [sick]
-        Wed, Dec 2, 2026: Training (T) All day
-        Thu, Dec 3, 2026: Night (N) 19:00–07:30 at General
-        Fri, Dec 4, 2026: Unknown shift (?)
-        Sat, Dec 5, 2026: off
-        Totals: Day (D) 1, Night (N) 1, Training (T) 1, Unknown shift (?) 1; days off 1
+        Tue, Dec 1, 2026 to Sun, Dec 6, 2026 (6 days)
+        Shift types: D = Day 07:00–19:00 at General; T = Training All day; N = Night 19:00–07:30 at General; ? = Unknown shift
+        Tue, Dec 1: D [sick]
+        Wed, Dec 2: T
+        Thu, Dec 3: N
+        Fri, Dec 4: ?
+        Sat, Dec 5: off
+        Sun, Dec 6: D
+        Totals: 5 shifts: Day (D) 2, Night (N) 1, Training (T) 1, Unknown shift (?) 1; days off 1
+        """)
+    }
+
+    @Test("Render spells out shifts whose symbol stands for more than one kind of shift")
+    func renderSharedSymbol() throws {
+        let lateDay = ShiftTypeBuilder(
+            symbol: "D",
+            duration: .specified(.scheduled(from: HourMinuteTime(hour: 9, minute: 0), to: HourMinuteTime(hour: 21, minute: 0))),
+            title: "Day",
+            location: Self.general
+        ).build()
+        let shifts = [
+            try Self.shift(Self.day, 12, 1),
+            try Self.shift(lateDay, 12, 2),
+            try Self.shift(Self.night, 12, 3, hour: 19)
+        ]
+        let range = DayRange(first: try Self.date(12, 1), last: try Self.date(12, 3))
+        let text = ScheduleDigest.make(shifts: shifts, range: range, calendar: Self.calendar)
+            .render(calendar: Self.calendar, locale: Self.locale)
+
+        #expect(text == """
+        Tue, Dec 1, 2026 to Thu, Dec 3, 2026 (3 days)
+        Shift types: N = Night 19:00–07:30 at General
+        Tue, Dec 1: Day (D) 07:00–19:00 at General
+        Wed, Dec 2: Day (D) 09:00–21:00 at General
+        Thu, Dec 3: N
+        Totals: 3 shifts: Day (D) 2, Night (N) 1; days off 0
+        """)
+    }
+
+    @Test("Render leaves out the shift types line when every day is off")
+    func renderAllOff() throws {
+        let range = DayRange(first: try Self.date(12, 1), last: try Self.date(12, 2))
+        let text = ScheduleDigest.make(shifts: [], range: range, calendar: Self.calendar)
+            .render(calendar: Self.calendar, locale: Self.locale)
+
+        #expect(text == """
+        Tue, Dec 1, 2026 to Wed, Dec 2, 2026 (2 days)
+        Tue, Dec 1: off
+        Wed, Dec 2: off
+        Totals: no shifts; days off 2
         """)
     }
 
@@ -125,7 +169,7 @@ struct ScheduleDigestTests {
         #expect(text == """
         Tue, Dec 1, 2026 to Thu, Dec 31, 2026 (31 days)
         Daily list left out for ranges over 14 days.
-        Totals: Day (D) 1; days off 30
+        Totals: 1 shift: Day (D) 1; days off 30
         """)
     }
 }

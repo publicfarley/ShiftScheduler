@@ -96,8 +96,11 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
 
     // MARK: - Rendering
 
-    /// Plain text, one line per day, then totals. Ranges longer than
-    /// `maxDayLines` days list totals only, to keep the text short.
+    /// Plain text: the range, each shift type described once, one short line
+    /// per day by symbol ("Thu, Dec 3: E"), then totals, overall and per type. Describing each type
+    /// once keeps a month to a few hundred tokens for the on-device model.
+    /// A symbol that stands for more than one kind of shift is spelled out on
+    /// each day instead. Ranges longer than `maxDayLines` days list totals only.
     func render(calendar: Calendar, locale: Locale, maxDayLines: Int = 62) -> String {
         var lines: [String] = []
         let span = "\(Self.dayLabel(range.first, calendar: calendar, locale: locale)) to "
@@ -105,9 +108,17 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
         lines.append("\(span) (\(days.count) day\(days.count == 1 ? "" : "s"))")
 
         if days.count <= maxDayLines {
+            let legend = Self.legend(for: days.flatMap(\.entries))
+            if !legend.isEmpty {
+                lines.append("Shift types: " + legend.map { "\($0.symbol) = \($0.kind)" }.joined(separator: "; "))
+            }
+            let symbols = Set(legend.map(\.symbol))
             for day in days {
-                let label = Self.dayLabel(day.date, calendar: calendar, locale: locale)
-                let detail = day.isOff ? "off" : day.entries.map(Self.describe).joined(separator: "; ")
+                let label = Self.shortDayLabel(day.date, calendar: calendar, locale: locale)
+                let detail = day.isOff ? "off" : day.entries.map { entry in
+                    let shift = symbols.contains(entry.symbol) ? entry.symbol : Self.describe(entry)
+                    return entry.isSickDay ? shift + " [sick]" : shift
+                }.joined(separator: "; ")
                 lines.append("\(label): \(detail)")
             }
         } else {
@@ -115,17 +126,52 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
         }
 
         let totals = totals.map { "\($0.title) (\($0.symbol)) \($0.count)" }
-        let shiftsPart = totals.isEmpty ? "no shifts" : totals.joined(separator: ", ")
+        // The overall count is worked out here too, so the model never adds up.
+        let shiftsPart = totals.isEmpty
+            ? "no shifts"
+            : "\(shiftCount) shift\(shiftCount == 1 ? "" : "s"): " + totals.joined(separator: ", ")
         lines.append("Totals: \(shiftsPart); days off \(dayOffCount)")
         return lines.joined(separator: "\n")
     }
 
+    /// Each symbol that stands for exactly one kind of shift, in order of
+    /// first appearance, with that kind ("Day 07:00–19:00 at General").
+    private static func legend(for entries: [Entry]) -> [(symbol: String, kind: String)] {
+        var order: [String] = []
+        var kinds: [String: Set<String>] = [:]
+        for entry in entries {
+            if kinds[entry.symbol] == nil { order.append(entry.symbol) }
+            kinds[entry.symbol, default: []].insert(kind(entry))
+        }
+        return order.compactMap { symbol in
+            guard let only = kinds[symbol], only.count == 1, let kind = only.first else { return nil }
+            return (symbol, kind)
+        }
+    }
+
+    /// "Day 07:00–19:00 at General", without the symbol or sick flag.
+    private static func kind(_ entry: Entry) -> String {
+        var text = entry.title
+        if !entry.hours.isEmpty { text += " \(entry.hours)" }
+        if let location = entry.location { text += " at \(location)" }
+        return text
+    }
+
+    /// "Day (D) 07:00–19:00 at General".
     private static func describe(_ entry: Entry) -> String {
         var text = "\(entry.title) (\(entry.symbol))"
         if !entry.hours.isEmpty { text += " \(entry.hours)" }
         if let location = entry.location { text += " at \(location)" }
-        if entry.isSickDay { text += " [sick]" }
         return text
+    }
+
+    /// "Thu, Dec 3": the year is in the range line above.
+    private static func shortDayLabel(_ date: Date, calendar: Calendar, locale: Locale) -> String {
+        let style = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+            .weekday(.abbreviated)
+            .month(.abbreviated)
+            .day()
+        return date.formatted(style)
     }
 
     /// "Sat, Dec 5, 2026" in the given locale.
