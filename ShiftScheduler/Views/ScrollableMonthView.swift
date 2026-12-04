@@ -10,6 +10,8 @@ struct ScrollableMonthView: View {
     let scheduledShiftsByDate: [Date: [ScheduledShift]]
     let selectionMode: SelectionMode?
     let selectedDates: Set<Date>
+    /// False when no day is selected (e.g. after moving to another month), so no cell is highlighted.
+    var isDateSelected: Bool = true
 
     @Environment(\.reduxStore) var store
     @State private var scrollPosition: Date?
@@ -48,7 +50,8 @@ struct ScrollableMonthView: View {
                         selectedDate: $selectedDate,
                         scheduledShiftsByDate: scheduledShiftsByDate,
                         selectionMode: selectionMode,
-                        selectedDates: selectedDates
+                        selectedDates: selectedDates,
+                        isDateSelected: isDateSelected
                     )
                     .background {
                         RoundedRectangle(cornerRadius: 16)
@@ -69,6 +72,13 @@ struct ScrollableMonthView: View {
         // Track the visible month by identity (not pixel offset) so it stays put when the
         // container width changes: rotation, iPad window resizing, sidebar show/hide.
         .scrollPosition(id: $scrollPosition)
+        // Report the month the user settled on, so state (and the selected day) follows swipes.
+        // Waiting for idle skips the months passed through mid-scroll.
+        .onScrollPhaseChange { _, newPhase in
+            guard newPhase == .idle, let month = scrollPosition,
+                  !calendar.isDate(month, equalTo: displayedMonth, toGranularity: .month) else { return }
+            displayedMonth = month
+        }
         .frame(height: visibleMonthHeight, alignment: .top)
         .animation(.easeInOut(duration: 0.25), value: visibleMonthHeight)
         // Keep adjacent-month peeks from drawing under the iPad sidebar or a split-view divider
@@ -141,6 +151,7 @@ private struct SingleMonthView: View {
     let scheduledShiftsByDate: [Date: [ScheduledShift]]
     let selectionMode: SelectionMode?
     let selectedDates: Set<Date>
+    let isDateSelected: Bool
 
     @Environment(\.reduxStore) var store
     private let calendar = Calendar.current
@@ -206,7 +217,7 @@ private struct SingleMonthView: View {
                         } else {
                             DayView(
                                 date: date,
-                                isSelected: calendar.isDate(date, inSameDayAs: selectedDate),
+                                isSelected: isDateSelected && calendar.isDate(date, inSameDayAs: selectedDate),
                                 hasShift: hasShift,
                                 isAllDayShift: isAllDayShift,
                                 shiftSymbols: shiftSymbols,

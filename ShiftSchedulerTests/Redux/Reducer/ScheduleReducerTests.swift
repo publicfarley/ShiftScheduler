@@ -98,6 +98,95 @@ struct ScheduleReducerTests {
         #expect(newState.searchText == "Morning")
     }
 
+    // MARK: - Selected Date vs. Displayed Month
+
+    private static func day(_ year: Int, _ month: Int, _ day: Int) -> Date {
+        Calendar.current.date(from: DateComponents(year: year, month: month, day: day))!
+    }
+
+    @Test("displayedMonthChanged to another month clears the selected date")
+    func testDisplayedMonthChangedAwayClearsSelection() {
+        var state = ScheduleState()
+        state.selectedDate = Self.day(2026, 11, 8)
+        state.isDateSelected = true
+
+        let newState = scheduleReducer(state: state, action: .displayedMonthChanged(Self.day(2026, 12, 1)))
+
+        #expect(newState.isDateSelected == false)
+        #expect(newState.displayedMonth == Self.day(2026, 12, 1))
+    }
+
+    @Test("displayedMonthChanged to the selected date's month keeps the selection")
+    func testDisplayedMonthChangedSameMonthKeepsSelection() {
+        var state = ScheduleState()
+        state.selectedDate = Self.day(2026, 12, 3)
+        state.isDateSelected = true
+
+        let newState = scheduleReducer(state: state, action: .displayedMonthChanged(Self.day(2026, 12, 1)))
+
+        #expect(newState.isDateSelected == true)
+        #expect(newState.selectedDate == Self.day(2026, 12, 3))
+    }
+
+    @Test("Same month number in a different year still clears the selection")
+    func testDisplayedMonthChangedDifferentYearClearsSelection() {
+        var state = ScheduleState()
+        state.selectedDate = Self.day(2025, 12, 3)
+
+        let newState = scheduleReducer(state: state, action: .displayedMonthChanged(Self.day(2026, 12, 1)))
+
+        #expect(newState.isDateSelected == false)
+    }
+
+    @Test("Selecting a date after the selection was cleared restores it")
+    func testSelectedDateChangedRestoresSelection() {
+        var state = ScheduleState()
+        state.isDateSelected = false
+
+        let newState = scheduleReducer(state: state, action: .selectedDateChanged(Self.day(2026, 12, 15)))
+
+        #expect(newState.isDateSelected == true)
+        #expect(newState.selectedDate == Self.day(2026, 12, 15))
+    }
+
+    @Test("jumpToToday restores the selection")
+    func testJumpToTodayRestoresSelection() {
+        var state = ScheduleState()
+        state.isDateSelected = false
+
+        let newState = scheduleReducer(state: state, action: .jumpToToday)
+
+        #expect(newState.isDateSelected == true)
+        #expect(newState.selectedDate == Calendar.current.startOfDay(for: Date()))
+    }
+
+    @Test("No shifts are listed while no date is selected")
+    func testFilteredShiftsEmptyWithoutSelection() {
+        let selected = Self.day(2026, 11, 8)
+        var state = ScheduleState()
+        state.scheduledShifts = [ScheduledShiftBuilder(date: selected).build()]
+        state.selectedDate = selected
+        #expect(state.filteredShifts.count == 1)
+        #expect(state.shiftsForSelectedDate.count == 1)
+
+        state = scheduleReducer(state: state, action: .displayedMonthChanged(Self.day(2026, 12, 1)))
+
+        #expect(state.filteredShifts.isEmpty)
+        #expect(state.shiftsForSelectedDate.isEmpty)
+    }
+
+    @Test("A date range filter still lists shifts while no date is selected")
+    func testDateRangeFilterIgnoresClearedSelection() {
+        let shiftDate = Self.day(2026, 12, 10)
+        var state = ScheduleState()
+        state.scheduledShifts = [ScheduledShiftBuilder(date: shiftDate).build()]
+        state.isDateSelected = false
+        state.filterDateRangeStart = Self.day(2026, 12, 1)
+        state.filterDateRangeEnd = Self.day(2026, 12, 31)
+
+        #expect(state.filteredShifts.count == 1)
+    }
+
     // MARK: - Detail View
 
     @Test("shiftTapped sets selectedShift and shows detail view")
