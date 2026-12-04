@@ -96,16 +96,19 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
 
     // MARK: - Rendering
 
-    /// Plain text: the range, each shift type described once, one short line
-    /// per day by symbol ("Thu, Dec 3: E"), then totals, overall and per type. Describing each type
-    /// once keeps a month to a few hundred tokens for the on-device model.
-    /// A symbol that stands for more than one kind of shift is spelled out on
-    /// each day instead. Ranges longer than `maxDayLines` days list totals only.
+    /// Plain text: the range, each shift type described once, the working
+    /// days by symbol ("Thu, Dec 3 E") and the days off, each on one line,
+    /// then totals, overall and per type. Describing each type once keeps a
+    /// month to a few hundred tokens for the on-device model, and grouping
+    /// the days in code means the model copies a list instead of picking days
+    /// out of one. A symbol that stands for more than one kind of shift is
+    /// spelled out on each day instead. Ranges longer than `maxDayLines` days
+    /// list totals only.
     func render(calendar: Calendar, locale: Locale, maxDayLines: Int = 62) -> String {
         var lines: [String] = []
         let span = "\(Self.dayLabel(range.first, calendar: calendar, locale: locale)) to "
             + "\(Self.dayLabel(range.last, calendar: calendar, locale: locale))"
-        lines.append("\(span) (\(days.count) day\(days.count == 1 ? "" : "s"))")
+        lines.append("\(span) (\(Self.count(days.count, "day")))")
 
         if days.count <= maxDayLines {
             let legend = Self.legend(for: days.flatMap(\.entries))
@@ -113,14 +116,17 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
                 lines.append("Shift types: " + legend.map { "\($0.symbol) = \($0.kind)" }.joined(separator: "; "))
             }
             let symbols = Set(legend.map(\.symbol))
-            for day in days {
+            let working = days.filter { !$0.isOff }.map { day in
                 let label = Self.shortDayLabel(day.date, calendar: calendar, locale: locale)
-                let detail = day.isOff ? "off" : day.entries.map { entry in
+                let shifts = day.entries.map { entry in
                     let shift = symbols.contains(entry.symbol) ? entry.symbol : Self.describe(entry)
                     return entry.isSickDay ? shift + " [sick]" : shift
-                }.joined(separator: "; ")
-                lines.append("\(label): \(detail)")
+                }.joined(separator: " + ")
+                return "\(label) \(shifts)"
             }
+            let off = days.filter(\.isOff).map { Self.shortDayLabel($0.date, calendar: calendar, locale: locale) }
+            lines.append("Working (\(Self.count(working.count, "day"))): \(Self.list(working))")
+            lines.append("Off (\(Self.count(off.count, "day"))): \(Self.list(off))")
         } else {
             lines.append("Daily list left out for ranges over \(maxDayLines) days.")
         }
@@ -129,9 +135,19 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
         // The overall count is worked out here too, so the model never adds up.
         let shiftsPart = totals.isEmpty
             ? "no shifts"
-            : "\(shiftCount) shift\(shiftCount == 1 ? "" : "s"): " + totals.joined(separator: ", ")
+            : "\(Self.count(shiftCount, "shift")): " + totals.joined(separator: ", ")
         lines.append("Totals: \(shiftsPart); days off \(dayOffCount)")
         return lines.joined(separator: "\n")
+    }
+
+    /// "1 day", "3 days".
+    private static func count(_ number: Int, _ noun: String) -> String {
+        "\(number) \(noun)\(number == 1 ? "" : "s")"
+    }
+
+    /// Items separated by semicolons, since day labels contain commas.
+    private static func list(_ items: [String]) -> String {
+        items.isEmpty ? "none" : items.joined(separator: "; ")
     }
 
     /// Each symbol that stands for exactly one kind of shift, in order of

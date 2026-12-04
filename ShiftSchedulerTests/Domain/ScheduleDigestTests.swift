@@ -93,14 +93,15 @@ struct ScheduleDigestTests {
         #expect(digest.dayOffCount == 1)
     }
 
-    @Test("Render describes each shift type once, then lists each day by symbol, sick flag and totals")
+    @Test("Render describes each shift type once, then lists working days by symbol, days off and totals")
     func render() throws {
         let shifts = [
             try Self.shift(Self.day, 12, 1, sick: true),
             try Self.shift(Self.training, 12, 2),
             try Self.shift(Self.night, 12, 3, hour: 19),
             try Self.shift(nil, 12, 4),
-            try Self.shift(Self.day, 12, 6)
+            try Self.shift(Self.day, 12, 6),
+            try Self.shift(Self.night, 12, 6, hour: 19)
         ]
         let range = DayRange(first: try Self.date(12, 1), last: try Self.date(12, 6))
         let text = ScheduleDigest.make(shifts: shifts, range: range, calendar: Self.calendar)
@@ -109,13 +110,9 @@ struct ScheduleDigestTests {
         #expect(text == """
         Tue, Dec 1, 2026 to Sun, Dec 6, 2026 (6 days)
         Shift types: D = Day 07:00–19:00 at General; T = Training All day; N = Night 19:00–07:30 at General; ? = Unknown shift
-        Tue, Dec 1: D [sick]
-        Wed, Dec 2: T
-        Thu, Dec 3: N
-        Fri, Dec 4: ?
-        Sat, Dec 5: off
-        Sun, Dec 6: D
-        Totals: 5 shifts: Day (D) 2, Night (N) 1, Training (T) 1, Unknown shift (?) 1; days off 1
+        Working (5 days): Tue, Dec 1 D [sick]; Wed, Dec 2 T; Thu, Dec 3 N; Fri, Dec 4 ?; Sun, Dec 6 D + N
+        Off (1 day): Sat, Dec 5
+        Totals: 6 shifts: Day (D) 2, Night (N) 2, Training (T) 1, Unknown shift (?) 1; days off 1
         """)
     }
 
@@ -139,9 +136,8 @@ struct ScheduleDigestTests {
         #expect(text == """
         Tue, Dec 1, 2026 to Thu, Dec 3, 2026 (3 days)
         Shift types: N = Night 19:00–07:30 at General
-        Tue, Dec 1: Day (D) 07:00–19:00 at General
-        Wed, Dec 2: Day (D) 09:00–21:00 at General
-        Thu, Dec 3: N
+        Working (3 days): Tue, Dec 1 Day (D) 07:00–19:00 at General; Wed, Dec 2 Day (D) 09:00–21:00 at General; Thu, Dec 3 N
+        Off (0 days): none
         Totals: 3 shifts: Day (D) 2, Night (N) 1; days off 0
         """)
     }
@@ -154,8 +150,8 @@ struct ScheduleDigestTests {
 
         #expect(text == """
         Tue, Dec 1, 2026 to Wed, Dec 2, 2026 (2 days)
-        Tue, Dec 1: off
-        Wed, Dec 2: off
+        Working (0 days): none
+        Off (2 days): Tue, Dec 1; Wed, Dec 2
         Totals: no shifts; days off 2
         """)
     }

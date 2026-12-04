@@ -76,23 +76,29 @@ nonisolated struct GetScheduleTool: Tool {
         let calendar = clock.calendar
         logger.debug("getSchedule days=\(arguments.days) weekdays=\(arguments.weekdays.count)")
         let range: DayRange
-        switch DatePhrase.period(arguments.days, today: clock.now(), calendar: calendar) {
-        case .success(let resolved):
-            range = resolved
-        case .failure(let error):
-            return DateWording.problem(error, plural: true)
+        var weekdays = Set(arguments.weekdays.map(\.weekday))
+        if let period = DatePhrase.weekends(in: arguments.days, today: clock.now(), calendar: calendar) {
+            range = period
+            weekdays = [.saturday, .sunday]
+        } else {
+            switch DatePhrase.period(arguments.days, today: clock.now(), calendar: calendar) {
+            case .success(let resolved):
+                range = resolved
+            case .failure(let error):
+                return DateWording.problem(error, plural: true)
+            }
         }
         guard range.dayCount(calendar: calendar) <= Self.maxDays else {
             return "That range is too long. Ask about a year or less."
         }
         let shifts = try await calendarService.loadShifts(from: range.first, to: range.endExclusive(calendar: calendar))
-        return ScheduleDigest.make(
+        let digest = ScheduleDigest.make(
             shifts: shifts,
             range: range,
-            weekdays: Set(arguments.weekdays.map(\.weekday)),
+            weekdays: weekdays,
             calendar: calendar
         )
-        .render(calendar: calendar, locale: clock.locale) + "\n" + LookupHint.change
+        return digest.render(calendar: calendar, locale: clock.locale) + "\n" + LookupHint.change
     }
 }
 

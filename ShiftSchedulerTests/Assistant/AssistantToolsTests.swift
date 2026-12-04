@@ -67,10 +67,21 @@ struct AssistantToolsTests {
         #expect(output == """
         Sat, Dec 5, 2026 to Sat, Dec 5, 2026 (1 day)
         Shift types: N = Night 19:00–07:00 at General
-        Sat, Dec 5: N
+        Working (1 day): Sat, Dec 5 N
+        Off (0 days): none
         Totals: 1 shift: Night (N) 1; days off 0
         \(LookupHint.change)
         """)
+    }
+
+    @Test("getSchedule reads weekends in a period as that period's Saturdays and Sundays")
+    func scheduleForWeekendsInMonth() async throws {
+        let shifts = try [4, 5, 13].map { try Self.shift(Self.night, 12, $0, id: "n\($0)") }
+        let tool = GetScheduleTool(calendarService: Self.calendarService(shifts), clock: try Self.clock())
+        let output = try await tool.call(arguments: .init(days: "weekend shifts this month", weekdays: []))
+        #expect(output.hasPrefix("Tue, Dec 1, 2026 to Thu, Dec 31, 2026"))
+        #expect(output.contains("Working (2 days): Sat, Dec 5 N; Sun, Dec 13 N\n"))
+        #expect(output.contains("Totals: 2 shifts: Night (N) 2; days off 6"))
     }
 
     @Test("getSchedule counts a whole month in code")

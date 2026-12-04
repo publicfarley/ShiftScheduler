@@ -35,6 +35,20 @@ nonisolated enum DatePhrase {
         }
     }
 
+    /// The period in a phrase about its weekends ("weekend shifts this month",
+    /// "weekends in January"), with the weekend words taken out. Nil when the
+    /// phrase names a single weekend ("this weekend") or no weekend at all.
+    /// The model often passes the whole phrase, which `period` can't read.
+    static func weekends(in text: String, today now: Date, calendar: Calendar) -> DayRange? {
+        let words = tokens(text)
+        let weekendWords: Set<String> = ["weekend", "weekends"]
+        guard words.contains(where: weekendWords.contains) else { return nil }
+        let rest = words.filter { !weekendWords.contains($0) }
+        // "this", "next" and "last" belong to the weekend itself.
+        guard !rest.allSatisfy(["this", "next", "last", "coming"].contains) else { return nil }
+        return try? parsePeriod(rest, today: calendar.startOfDay(for: now), calendar: calendar)
+    }
+
     // MARK: - Tokens
 
     /// Words that carry no date meaning in these phrases.
