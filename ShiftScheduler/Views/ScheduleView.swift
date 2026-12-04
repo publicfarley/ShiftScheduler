@@ -391,9 +391,10 @@ struct ScheduleView: View {
             || (store.state.schedule.filterDateRangeStart != nil && store.state.schedule.filterDateRangeEnd != nil)
     }
 
-    /// How the selected day's label and shifts leave when the selection is cleared.
-    private var selectionTransition: AnyTransition {
-        reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top))
+    /// How the selected day's label and shifts leave when the selection is cleared:
+    /// they dissolve where they are rather than sliding away.
+    private var selectionTransition: DematerializeTransition {
+        DematerializeTransition(blurs: !reduceMotion)
     }
 
     private var selectionAnimation: Animation {
@@ -695,6 +696,20 @@ struct ScheduleView: View {
         Task {
             await store.dispatch(action: .schedule(.clearFilters))
         }
+    }
+}
+
+// MARK: - Dematerialize Transition
+
+/// Dissolves a view in place: it blurs and fades where it stands, with no movement.
+/// With `blurs` off (Reduce Motion) it only fades.
+struct DematerializeTransition: Transition {
+    var blurs: Bool
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .opacity(phase.isIdentity ? 1 : 0)
+            .blur(radius: blurs && !phase.isIdentity ? 8 : 0)
     }
 }
 
