@@ -53,7 +53,7 @@ struct UpcomingShiftsTests {
         let shifts = [try Self.shift(Self.day, 12, 3), try Self.shift(Self.day, 12, 5)]
         let upcoming = UpcomingShifts.make(shifts: shifts, now: try Self.date(12, 3, hour: 16), calendar: Self.calendar)
         #expect(upcoming.current == nil)
-        #expect(upcoming.next?.shift == shifts[1])
+        #expect(upcoming.next?.shiftID == shifts[1].id)
         #expect(upcoming.nextDayOff == (try Self.date(12, 4)))
     }
 
@@ -79,9 +79,9 @@ struct UpcomingShiftsTests {
     func overnightFromYesterday() throws {
         let shifts = [try Self.shift(Self.night, 12, 2), try Self.shift(Self.night, 12, 3)]
         let upcoming = UpcomingShifts.make(shifts: shifts, now: try Self.date(12, 3, hour: 5), calendar: Self.calendar)
-        #expect(upcoming.current?.shift == shifts[0])
+        #expect(upcoming.current?.shiftID == shifts[0].id)
         #expect(upcoming.current?.end == (try Self.date(12, 3, hour: 7)))
-        #expect(upcoming.next?.shift == shifts[1])
+        #expect(upcoming.next?.shiftID == shifts[1].id)
     }
 
     @Test("With two shifts in a day, the later one is next once the first has started")
@@ -90,14 +90,14 @@ struct UpcomingShiftsTests {
         let late = ScheduledShift(eventIdentifier: "late", shiftType: Self.type("L", "Late", 16, 22), date: try Self.date(12, 3))
         let upcoming = UpcomingShifts.make(shifts: [late, early], now: try Self.date(12, 3, hour: 11), calendar: Self.calendar)
         #expect(upcoming.current == nil)
-        #expect(upcoming.next?.shift == late)
+        #expect(upcoming.next?.shiftID == late.id)
     }
 
     @Test("Sick days are not the next shift")
     func sickDaySkipped() throws {
         let shifts = [try Self.shift(Self.day, 12, 4, sick: true), try Self.shift(Self.day, 12, 7)]
         let upcoming = UpcomingShifts.make(shifts: shifts, now: try Self.date(12, 3, hour: 12), calendar: Self.calendar)
-        #expect(upcoming.next?.shift == shifts[1])
+        #expect(upcoming.next?.shiftID == shifts[1].id)
     }
 
     @Test("With nothing ahead, it says so up to the horizon")

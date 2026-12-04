@@ -8,8 +8,12 @@ import Foundation
 /// shift is already over. Schedule lookups that start today lead with these
 /// lines, so the answer is one line the model only has to repeat.
 nonisolated struct UpcomingShifts: Equatable, Sendable {
+    /// Holds the shift's id and summary rather than the `ScheduledShift`
+    /// itself: that model is main-actor isolated, so its `==` can't be used
+    /// from this nonisolated value.
     struct Occurrence: Equatable, Sendable {
-        let shift: ScheduledShift
+        let shiftID: UUID
+        let summary: String
         let start: Date
         let end: Date
     }
@@ -60,9 +64,10 @@ nonisolated struct UpcomingShifts: Equatable, Sendable {
     /// takes the whole day.
     static func occurrence(of shift: ScheduledShift, calendar: Calendar) -> Occurrence {
         let day = calendar.startOfDay(for: shift.date)
+        let summary = ScheduleDigest.summary(of: shift)
         let nextDay = calendar.date(byAdding: .day, value: 1, to: day) ?? day
         guard case .scheduled(let from, let to)? = shift.shiftType?.duration else {
-            return Occurrence(shift: shift, start: day, end: nextDay)
+            return Occurrence(shiftID: shift.id, summary: summary, start: day, end: nextDay)
         }
         func at(_ time: HourMinuteTime, on base: Date) -> Date {
             calendar.date(byAdding: DateComponents(hour: time.hour, minute: time.minute), to: base) ?? base
@@ -70,7 +75,7 @@ nonisolated struct UpcomingShifts: Equatable, Sendable {
         let start = at(from, on: day)
         var end = at(to, on: day)
         if end <= start { end = at(to, on: nextDay) }
-        return Occurrence(shift: shift, start: start, end: end)
+        return Occurrence(shiftID: shift.id, summary: summary, start: start, end: end)
     }
 
     // MARK: - Rendering
@@ -93,11 +98,11 @@ nonisolated struct UpcomingShifts: Equatable, Sendable {
         }
         var lines: [String] = []
         if let current {
-            lines.append("Current shift: \(ScheduleDigest.summary(of: current.shift)), in progress until "
+            lines.append("Current shift: \(current.summary), in progress until "
                 + "\(Self.time(current.end, calendar: calendar)) on \(day(current.end))")
         }
         if let next {
-            lines.append("Next shift: \(ScheduleDigest.summary(of: next.shift)) on \(day(next.start))")
+            lines.append("Next shift: \(next.summary) on \(day(next.start))")
         } else {
             lines.append("Next shift: none scheduled through \(horizonLabel)")
         }
