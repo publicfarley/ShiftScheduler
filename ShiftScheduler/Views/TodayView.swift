@@ -348,6 +348,13 @@ private struct TomorrowShiftSection: View {
             }
 
             CompactMultiShiftCarousel(shifts: tomorrowShifts)
+
+            if let firstShift = tomorrowShifts.first {
+                Divider()
+                    .padding(.vertical, 4)
+
+                QuickActionsView(shift: firstShift)
+            }
         }
     }
 }

@@ -197,6 +197,10 @@ func todayReducer(state: TodayState, action: TodayAction) -> TodayState {
     case .quickActionsNotesChanged(let notes):
         state.quickActionsNotes = notes
 
+    case .updateShiftNotes:
+        // Middleware persists the notes and reloads shifts
+        break
+
     case .deleteShiftRequested(let shift):
         state.deleteShiftConfirmationShift = shift
 

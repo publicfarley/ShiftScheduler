@@ -1,15 +1,20 @@
 import SwiftUI
 
-/// Quick Actions section for managing today's shift
+/// Quick Actions section for managing a shift
 /// Displays action buttons: Switch Shift, Delete Shift, Edit Notes, and Sick / Not Sick
+/// Used for today's and tomorrow's shifts on the Today tab, and the selected date's shifts on the Schedule tab.
 struct QuickActionsView: View {
     @Environment(\.reduxStore) var store
 
     let shift: ScheduledShift
+    /// Which feature's actions the buttons dispatch
+    var feature: ShiftChangeSheet.ShiftSwitchFeature = .today
 
     @State private var showDeleteConfirmation = false
     @State private var showEditNotesSheet = false
     @State private var showMarkAsSickSheet = false
+    /// Schedule tab only: the Today tab presents its own switch sheet from TodayView
+    @State private var showScheduleSwitchSheet = false
 
     var body: some View {
         VStack(spacing: 12) {
@@ -39,8 +44,16 @@ struct QuickActionsView: View {
             HStack(spacing: 12) {
                 // Switch Shift Button
                 Button(action: {
-                    Task {
-                        await store.dispatch(action: .today(.switchShiftTapped(shift)))
+                    switch feature {
+                    case .today:
+                        Task {
+                            await store.dispatch(action: .today(.switchShiftTapped(shift)))
+                        }
+                    case .schedule:
+                        showScheduleSwitchSheet = true
+                        Task {
+                            await store.dispatch(action: .schedule(.switchShiftTapped(shift)))
+                        }
                     }
                 }) {
                     VStack(spacing: 4) {
@@ -65,8 +78,10 @@ struct QuickActionsView: View {
 
                 // Delete Shift Button
                 Button(action: {
-                    Task {
-                        await store.dispatch(action: .today(.deleteShiftRequested(shift)))
+                    if feature == .today {
+                        Task {
+                            await store.dispatch(action: .today(.deleteShiftRequested(shift)))
+                        }
                     }
                     showDeleteConfirmation = true
                 }) {
@@ -93,11 +108,6 @@ struct QuickActionsView: View {
                 // Edit Notes Button
                 Button(action: {
                     showEditNotesSheet = true
-                    // Initialize notes with existing shift notes
-                    Task {
-                        await store.dispatch(action: .today(.quickActionsNotesChanged(shift.notes ?? "")))
-                        await store.dispatch(action: .today(.editNotesSheetToggled(true)))
-                    }
                 }) {
                     VStack(spacing: 4) {
                         Image(systemName: "note.text")
@@ -126,7 +136,12 @@ struct QuickActionsView: View {
                 if shift.isSickDay {
                     Button(action: {
                         Task {
-                            await store.dispatch(action: .today(.unmarkShiftAsSick(shift)))
+                            switch feature {
+                            case .today:
+                                await store.dispatch(action: .today(.unmarkShiftAsSick(shift)))
+                            case .schedule:
+                                await store.dispatch(action: .schedule(.unmarkShiftAsSick(shift)))
+                            }
                         }
                     }) {
                         VStack(spacing: 4) {
@@ -179,13 +194,20 @@ struct QuickActionsView: View {
         }
         .alert("Delete Shift", isPresented: $showDeleteConfirmation) {
             Button("Cancel", role: .cancel) {
-                Task {
-                    await store.dispatch(action: .today(.deleteShiftCancelled))
+                if feature == .today {
+                    Task {
+                        await store.dispatch(action: .today(.deleteShiftCancelled))
+                    }
                 }
             }
             Button("Delete", role: .destructive) {
                 Task {
-                    await store.dispatch(action: .today(.deleteShiftConfirmed))
+                    switch feature {
+                    case .today:
+                        await store.dispatch(action: .today(.deleteShiftConfirmed))
+                    case .schedule:
+                        await store.dispatch(action: .schedule(.deleteShift(shift)))
+                    }
                 }
                 showDeleteConfirmation = false
             }
@@ -193,12 +215,50 @@ struct QuickActionsView: View {
             Text("Are you sure you want to delete this shift? This action cannot be undone.")
         }
         .sheet(isPresented: $showEditNotesSheet) {
-            EditNotesSheetView(isPresented: $showEditNotesSheet, shift: shift)
+            EditNotesSheetView(isPresented: $showEditNotesSheet, shift: shift) { notes in
+                saveNotes(notes)
+            }
         }
         .sheet(isPresented: $showMarkAsSickSheet) {
-            MarkAsSickSheet(shift: shift)
+            switch feature {
+            case .today:
+                MarkAsSickSheet(shift: shift)
+            case .schedule:
+                MarkAsSickSheet(shift: shift) { reason in
+                    Task {
+                        await store.dispatch(action: .schedule(.markShiftAsSick(shift, reason: reason)))
+                    }
+                }
+            }
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { showScheduleSwitchSheet && store.state.schedule.showSwitchShiftSheet },
+                set: { isPresented in
+                    guard !isPresented else { return }
+                    showScheduleSwitchSheet = false
+                    Task {
+                        await store.dispatch(action: .schedule(.switchShiftSheetToggled(false)))
+                    }
+                }
+            ),
+            onDismiss: { showScheduleSwitchSheet = false }
+        ) {
+            ShiftChangeSheet(currentShift: shift, feature: .schedule)
         }
         .transition(.opacity.combined(with: .scale))
+    }
+
+    /// Saves notes against this card's shift (not whichever shift is "today")
+    private func saveNotes(_ notes: String) {
+        Task {
+            switch feature {
+            case .today:
+                await store.dispatch(action: .today(.updateShiftNotes(shift, notes: notes)))
+            case .schedule:
+                await store.dispatch(action: .schedule(.updateShiftNotes(shift, notes: notes)))
+            }
+        }
     }
 }
 

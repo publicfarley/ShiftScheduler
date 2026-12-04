@@ -160,6 +160,9 @@ enum TodayAction: Equatable {
     /// Notes text changed in edit notes sheet
     case quickActionsNotesChanged(String)
 
+    /// Save edited notes for a specific shift (e.g. tomorrow's shift from Quick Actions)
+    case updateShiftNotes(ScheduledShift, notes: String)
+
     /// User requested to delete today's shift
     case deleteShiftRequested(ScheduledShift)
 
@@ -248,6 +251,8 @@ enum TodayAction: Equatable {
             return lhs == rhs
         case let (.quickActionsNotesChanged(lhs), .quickActionsNotesChanged(rhs)):
             return lhs == rhs
+        case let (.updateShiftNotes(lhsShift, lhsNotes), .updateShiftNotes(rhsShift, rhsNotes)):
+            return lhsShift.id == rhsShift.id && lhsNotes == rhsNotes
         case let (.deleteShiftRequested(lhs), .deleteShiftRequested(rhs)):
             return lhs.id == rhs.id
         case (.shiftDeleted(.success), .shiftDeleted(.success)),

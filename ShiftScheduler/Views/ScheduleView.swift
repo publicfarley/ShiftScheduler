@@ -413,13 +413,27 @@ struct ScheduleView: View {
             // Shifts
             VStack(spacing: 12) {
                 ForEach(store.state.schedule.filteredShifts, id: \.id) { shift in
-                    shiftCard(for: shift)
+                    VStack(spacing: 12) {
+                        shiftCard(for: shift)
+
+                        if showsQuickActions {
+                            QuickActionsView(shift: shift, feature: .schedule)
+                                .padding(.horizontal, cardHorizontalPadding)
+                        }
+                    }
                 }
             }
         }
     }
 
-    private func resetListAnimation() {
+    /// Quick actions sit under the selected date's shifts, like the Today tab.
+    /// Hidden while bulk-selecting or when a date range filter lists many days.
+    private var showsQuickActions: Bool {
+        !store.state.schedule.isInSelectionMode
+            && store.state.schedule.filterDateRangeStart == nil
+    }
+
+        private func resetListAnimation() {
         listOpacity = 0
         Task {
             try? await Task.sleep(nanoseconds: 50_000_000) // 0.05 seconds

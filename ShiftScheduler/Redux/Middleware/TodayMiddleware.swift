@@ -129,6 +129,18 @@ func todayMiddleware(
         // Notes will be persisted when sheet is dismissed
         break
 
+    case .updateShiftNotes(let shift, let notes):
+        do {
+            try await services.calendarService.updateShiftNotes(
+                eventIdentifier: shift.eventIdentifier,
+                notes: notes
+            )
+            logger.debug("Notes updated for shift \(shift.eventIdentifier)")
+            await dispatch(.today(.loadShifts))
+        } catch {
+            logger.error("Failed to update shift notes: \(error.localizedDescription)")
+        }
+
     case .deleteShiftRequested:
         // logger.debug("Delete shift requested")
         // No middleware side effects - reducer handles confirmation state

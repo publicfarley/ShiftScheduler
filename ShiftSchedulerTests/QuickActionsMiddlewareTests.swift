@@ -175,6 +175,49 @@ struct QuickActionsMiddlewareTests {
     }
 
     @Test
+    func updateShiftNotesSavesToGivenShift() async throws {
+        let mockCalendar = MockCalendarService()
+        mockCalendar.mockIsAuthorized = true
+        let mockServices = ServiceContainer(
+            calendarService: mockCalendar,
+            persistenceService: MockPersistenceService(),
+            currentDayService: MockCurrentDayService(),
+            timeChangeService: MockTimeChangeService()
+        )
+
+        let store = Store(
+            state: AppState(),
+            reducer: appReducer,
+            services: mockServices,
+            middlewares: baseMiddlewares
+        )
+
+        // A shift that is not today's (e.g. tomorrow's card on the Today tab)
+        let originalNote = "Tomorrow shift"
+        await store.dispatch(
+            action: .schedule(
+                .addShift(
+                    date: .distantFuture,
+                    shiftType: ShiftTypeBuilder.afternoonShift(),
+                    notes: originalNote
+                )
+            )
+        )
+        await store.dispatch(action: .schedule(.loadShifts))
+
+        let shift = try #require(
+            store.state.schedule.scheduledShifts.first(where: { $0.notes == originalNote })
+        )
+
+        let updatedNote = "Bring badge"
+        await store.dispatch(action: .today(.updateShiftNotes(shift, notes: updatedNote)))
+
+        #expect(mockCalendar.updateShiftNotesCallCount == 1)
+        #expect(mockCalendar.lastUpdateShiftNotesData?.0 == shift.eventIdentifier)
+        #expect(mockCalendar.lastUpdateShiftNotesData?.1 == updatedNote)
+    }
+
+    @Test
     func notesNotPersistedOnSheetOpen() async {
         let mockServices = ServiceContainer(
             calendarService: MockCalendarService(),
