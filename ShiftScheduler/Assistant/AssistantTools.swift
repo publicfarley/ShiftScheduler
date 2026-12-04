@@ -76,11 +76,17 @@ nonisolated struct GetScheduleTool: Tool {
         let calendar = clock.calendar
         logger.debug("getSchedule days=\(arguments.days) weekdays=\(arguments.weekdays.count)")
         let range: DayRange
-        switch DatePhrase.period(arguments.days, today: clock.now(), calendar: calendar) {
-        case .success(let resolved):
-            range = resolved
-        case .failure(let error):
-            return DateWording.problem(error, plural: true)
+        var weekdays = Set(arguments.weekdays.map(\.weekday))
+        if let period = DatePhrase.weekends(in: arguments.days, today: clock.now(), calendar: calendar) {
+            range = period
+            weekdays = [.saturday, .sunday]
+        } else {
+            switch DatePhrase.period(arguments.days, today: clock.now(), calendar: calendar) {
+            case .success(let resolved):
+                range = resolved
+            case .failure(let error):
+                return DateWording.problem(error, plural: true)
+            }
         }
         guard range.dayCount(calendar: calendar) <= Self.maxDays else {
             return "That range is too long. Ask about a year or less."
@@ -89,16 +95,16 @@ nonisolated struct GetScheduleTool: Tool {
         let digest = ScheduleDigest.make(
             shifts: shifts,
             range: range,
-            weekdays: Set(arguments.weekdays.map(\.weekday)),
+            weekdays: weekdays,
             calendar: calendar
         )
-        .render(calendar: calendar, locale: clock.locale)
-        // A weekday filter ("my next Saturday shift") would make the next-shift line wrong.
+        // A weekday or weekend filter ("my next Saturday shift") would make the next-shift line wrong.
         var upcoming: String?
-        if arguments.weekdays.isEmpty {
+        if weekdays.isEmpty {
             upcoming = try await upcomingLines(for: range)
         }
-        return [upcoming, digest, LookupHint.change].compactMap { $0 }.joined(separator: "\n")
+        let rendered = digest.render(calendar: calendar, locale: clock.locale)
+        return [upcoming, rendered, LookupHint.change].compactMap { $0 }.joined(separator: "\n")
     }
 
     /// The current shift, next shift and next day off, for lookups that start

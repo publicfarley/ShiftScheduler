@@ -66,10 +66,22 @@ struct AssistantToolsTests {
         let output = try await tool.call(arguments: .init(days: "saturday", weekdays: []))
         #expect(output == """
         Sat, Dec 5, 2026 to Sat, Dec 5, 2026 (1 day)
-        Sat, Dec 5, 2026: Night (N) 19:00–07:00 at General
-        Totals: Night (N) 1; days off 0
+        Shift types: N = Night 19:00–07:00 at General
+        Working (1 day): Sat, Dec 5 N
+        Off (0 days): none
+        Totals: 1 shift: Night (N) 1; days off 0
         \(LookupHint.change)
         """)
+    }
+
+    @Test("getSchedule reads weekends in a period as that period's Saturdays and Sundays")
+    func scheduleForWeekendsInMonth() async throws {
+        let shifts = try [4, 5, 13].map { try Self.shift(Self.night, 12, $0, id: "n\($0)") }
+        let tool = GetScheduleTool(calendarService: Self.calendarService(shifts), clock: try Self.clock())
+        let output = try await tool.call(arguments: .init(days: "weekend shifts this month", weekdays: []))
+        #expect(output.hasPrefix("Tue, Dec 1, 2026 to Thu, Dec 31, 2026"))
+        #expect(output.contains("Working (2 days): Sat, Dec 5 N; Sun, Dec 13 N\n"))
+        #expect(output.contains("Totals: 2 shifts: Night (N) 2; days off 6"))
     }
 
     @Test("getSchedule counts a whole month in code")
@@ -78,7 +90,7 @@ struct AssistantToolsTests {
             + [try Self.shift(Self.day, 12, 31, id: "d31"), try Self.shift(Self.day, 1, 1, id: "jan")]
         let tool = GetScheduleTool(calendarService: Self.calendarService(shifts), clock: try Self.clock())
         let output = try await tool.call(arguments: .init(days: "December", weekdays: []))
-        #expect(output.hasSuffix("Totals: Night (N) 3, Day (D) 1; days off 27\n\(LookupHint.change)"))
+        #expect(output.hasSuffix("Totals: 4 shifts: Night (N) 3, Day (D) 1; days off 27\n\(LookupHint.change)"))
     }
 
     @Test("getSchedule leads with the next shift and day off for lookups starting today")
@@ -97,7 +109,8 @@ struct AssistantToolsTests {
     func scheduleDayLabel() async throws {
         let tool = GetScheduleTool(calendarService: Self.calendarService([try Self.shift(Self.day, 12, 3, id: "d3")]), clock: try Self.clock())
         let output = try await tool.call(arguments: .init(days: "Thu, Dec 3, 2026", weekdays: []))
-        #expect(output.hasPrefix("Thu, Dec 3, 2026 to Thu, Dec 3, 2026 (1 day)\nThu, Dec 3, 2026: Day (D) 07:00–19:00 at General"))
+        #expect(output.hasPrefix("Thu, Dec 3, 2026 to Thu, Dec 3, 2026 (1 day)\n"))
+        #expect(output.contains("Working (1 day): Thu, Dec 3 D\n"))
     }
 
     @Test("getSchedule turns an impossible date into a message instead of throwing")

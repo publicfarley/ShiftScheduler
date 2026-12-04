@@ -214,4 +214,21 @@ struct DatePhraseTests {
     func unrecognizedPeriods(text: String) throws {
         #expect(DatePhrase.period(text, today: try Self.now(), calendar: Self.calendar) == .failure(.unrecognized(text)))
     }
+
+    // MARK: - Weekends in a period
+
+    @Test("Weekends in a period name the period without the weekend words")
+    func weekendsInPeriod() throws {
+        let december = try Self.range((2026, 12, 1), (2026, 12, 31))
+        let january = try Self.range((2027, 1, 1), (2027, 1, 31))
+        #expect(DatePhrase.weekends(in: "weekend shifts this month", today: try Self.now(), calendar: Self.calendar) == december)
+        #expect(DatePhrase.weekends(in: "Weekends in January", today: try Self.now(), calendar: Self.calendar) == january)
+    }
+
+    @Test("A single weekend, or no weekend at all, is not weekends in a period", arguments: [
+        "weekend", "this weekend", "next weekend", "last weekend", "weekends", "this month", "saturday"
+    ])
+    func notWeekendsInPeriod(_ text: String) throws {
+        #expect(DatePhrase.weekends(in: text, today: try Self.now(), calendar: Self.calendar) == nil)
+    }
 }
