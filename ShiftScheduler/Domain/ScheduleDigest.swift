@@ -140,6 +140,11 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
         return lines.joined(separator: "\n")
     }
 
+    /// "Night (N) 19:00–07:00 at General", with " [sick]" for a sick day.
+    static func summary(of shift: ScheduledShift) -> String {
+        describe(entry(for: shift))
+    }
+
     /// "1 day", "3 days".
     private static func count(_ number: Int, _ noun: String) -> String {
         "\(number) \(noun)\(number == 1 ? "" : "s")"

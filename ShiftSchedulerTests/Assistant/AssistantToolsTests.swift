@@ -93,6 +93,26 @@ struct AssistantToolsTests {
         #expect(output.hasSuffix("Totals: 4 shifts: Night (N) 3, Day (D) 1; days off 27\n\(LookupHint.change)"))
     }
 
+    @Test("getSchedule leads with the next shift and day off for lookups starting today")
+    func scheduleNextShift() async throws {
+        let shifts = [try Self.shift(Self.day, 12, 11, id: "d11"), try Self.shift(Self.night, 12, 4, id: "n4")]
+        let tool = GetScheduleTool(calendarService: Self.calendarService(shifts), clock: try Self.clock())
+        let output = try await tool.call(arguments: .init(days: "next shift", weekdays: []))
+        #expect(output.hasPrefix("""
+            Next shift: Night (N) 19:00–07:00 at General on Fri, Dec 4, 2026 (in 3 days)
+            Next day off: Tue, Dec 1, 2026 (today)
+            Tue, Dec 1, 2026 to Wed, Dec 30, 2026 (30 days)
+            """))
+    }
+
+    @Test("getSchedule reads a day label copied from the prompt")
+    func scheduleDayLabel() async throws {
+        let tool = GetScheduleTool(calendarService: Self.calendarService([try Self.shift(Self.day, 12, 3, id: "d3")]), clock: try Self.clock())
+        let output = try await tool.call(arguments: .init(days: "Thu, Dec 3, 2026", weekdays: []))
+        #expect(output.hasPrefix("Thu, Dec 3, 2026 to Thu, Dec 3, 2026 (1 day)\n"))
+        #expect(output.contains("Working (1 day): Thu, Dec 3 D\n"))
+    }
+
     @Test("getSchedule turns an impossible date into a message instead of throwing")
     func scheduleBadDate() async throws {
         let tool = GetScheduleTool(calendarService: Self.calendarService([]), clock: try Self.clock())
