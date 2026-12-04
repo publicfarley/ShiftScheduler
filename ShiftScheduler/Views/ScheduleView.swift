@@ -5,6 +5,7 @@ private let logger = Logger(subsystem: "com.shiftscheduler.views", category: "Sc
 
 struct ScheduleView: View {
     @Environment(\.reduxStore) var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var listOpacity: Double = 1
     @State private var showBulkDeleteConfirmation = false
     /// Widest the stacked calendar + shift list grows before centering, so wide
@@ -104,7 +105,10 @@ struct ScheduleView: View {
                     }
                 ),
                 availableShiftTypes: store.state.shiftTypes.shiftTypes,
-                preselectedDate: store.state.schedule.selectedDate,
+                // With no day selected, start the add flow on the month being viewed
+                preselectedDate: store.state.schedule.isDateSelected
+                    ? store.state.schedule.selectedDate
+                    : store.state.schedule.displayedMonth,
                 currentError: store.state.schedule.currentError,
                 onAddShift: { date, shiftType, notes in
                     await store.dispatch(action: .schedule(.addShift(date: date, shiftType: shiftType, notes: notes)))
@@ -363,31 +367,56 @@ struct ScheduleView: View {
                 ),
                 scheduledShiftsByDate: scheduledShiftsByDate,
                 selectionMode: store.state.schedule.selectionMode,
-                selectedDates: store.state.schedule.selectedDates
+                selectedDates: store.state.schedule.selectedDates,
+                isDateSelected: store.state.schedule.isDateSelected
             )
 
             // Selected date display - fixed position at bottom
-            Text(formattedSelectedDate)
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 40)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if store.state.schedule.isDateSelected {
+                Text(formattedSelectedDate)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 40)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(selectionTransition)
+            }
         }
+        .animation(selectionAnimation, value: store.state.schedule.isDateSelected)
+    }
+
+    /// Whether the area under the calendar has anything to show: a selected day's shifts,
+    /// or a date-range filter's results (which don't depend on a selected day).
+    private var showsShiftsSection: Bool {
+        store.state.schedule.isDateSelected
+            || (store.state.schedule.filterDateRangeStart != nil && store.state.schedule.filterDateRangeEnd != nil)
+    }
+
+    /// How the selected day's label and shifts leave when the selection is cleared.
+    private var selectionTransition: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top))
+    }
+
+    private var selectionAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.2) : .easeInOut(duration: 0.3)
     }
 
     private var shiftsSection: some View {
         VStack(spacing: 12) {
             // Shifts list or empty state
-            Group {
-                if store.state.schedule.filteredShifts.isEmpty {
-                    emptyStateView
-                } else {
-                    shiftsContentView
+            if showsShiftsSection {
+                Group {
+                    if store.state.schedule.filteredShifts.isEmpty {
+                        emptyStateView
+                    } else {
+                        shiftsContentView
+                    }
                 }
+                .opacity(listOpacity)
+                .transition(selectionTransition)
             }
-            .opacity(listOpacity)
         }
         .padding(.bottom, 20)
+        .animation(selectionAnimation, value: showsShiftsSection)
     }
 
     private var shiftsContentView: some View {

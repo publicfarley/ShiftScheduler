@@ -106,6 +106,7 @@ func appLifecycleReducer(state: AppState, action: AppLifecycleAction) -> AppStat
         // The calendar keeps the date and month the user was looking at.
         var schedule = ScheduleState()
         schedule.selectedDate = state.schedule.selectedDate
+        schedule.isDateSelected = state.schedule.isDateSelected
         schedule.displayedMonth = state.schedule.displayedMonth
         state.schedule = schedule
         state.today = TodayState()
@@ -296,6 +297,7 @@ func scheduleReducer(state: ScheduleState, action: ScheduleAction) -> ScheduleSt
 
     case .selectedDateChanged(let date):
         state.selectedDate = date
+        state.isDateSelected = true
         state.searchText = ""
 
     case .searchTextChanged(let text):
@@ -536,6 +538,11 @@ func scheduleReducer(state: ScheduleState, action: ScheduleAction) -> ScheduleSt
 
     case .displayedMonthChanged(let newMonth):
         state.displayedMonth = newMonth
+        // A selected day only makes sense under its own month: moving to a month
+        // that doesn't contain it clears the selection.
+        if !Calendar.current.isDate(state.selectedDate, equalTo: newMonth, toGranularity: .month) {
+            state.isDateSelected = false
+        }
         // Fault detection happens in middleware
 
     case .loadShiftsAroundMonth:
@@ -565,6 +572,7 @@ func scheduleReducer(state: ScheduleState, action: ScheduleAction) -> ScheduleSt
     case .jumpToToday:
         let today = Calendar.current.startOfDay(for: Date())
         state.selectedDate = today
+        state.isDateSelected = true
         state.displayedMonth = today
         state.scrollToDateTrigger = today
         state.searchText = ""

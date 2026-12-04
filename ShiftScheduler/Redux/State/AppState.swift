@@ -124,6 +124,11 @@ struct ScheduleState: Equatable {
     /// The currently selected date (defaults to today at start of day)
     var selectedDate: Date = Calendar.current.startOfDay(for: Date())
 
+    /// Whether a day is currently selected in the calendar. Cleared when the user
+    /// moves to a month that doesn't contain `selectedDate`, so the highlight and the
+    /// day's shifts don't linger under the wrong month.
+    var isDateSelected: Bool = true
+
     /// General loading state
     var isLoading: Bool = false
 
@@ -293,6 +298,7 @@ struct ScheduleState: Equatable {
         } else {
             // If no date range filter, use selected date
             // Use occursOn helper to include multi-day shifts
+            guard isDateSelected else { return [] }
             result = result.filter { shift in
                 shift.occursOn(date: selectedDate)
             }
@@ -325,7 +331,8 @@ struct ScheduleState: Equatable {
     /// Shifts for the currently selected date
     /// Includes multi-day shifts that occur on the selected date
     var shiftsForSelectedDate: [ScheduledShift] {
-        scheduledShifts.filter { shift in
+        guard isDateSelected else { return [] }
+        return scheduledShifts.filter { shift in
             shift.occursOn(date: selectedDate)
         }
     }
