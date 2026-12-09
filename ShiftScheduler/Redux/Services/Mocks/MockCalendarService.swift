@@ -28,6 +28,7 @@ final class MockCalendarService: CalendarServiceProtocol {
 
     var lastLoadShiftsRange: (from: Date, to: Date)?
     var lastCreateShiftEventData: (date: Date, shiftType: ShiftType)?
+    var lastCreateShiftEventNotes: String?
     var lastUpdateShiftEventData: (eventId: String, shiftType: ShiftType)?
     var lastUpdateShiftNotesData: (eventId: String, notes: String)?
     var lastMarkAsSickData: (eventId: String, isSickDay: Bool, reason: String?)?
@@ -161,6 +162,7 @@ final class MockCalendarService: CalendarServiceProtocol {
     func createShiftEvent(date: Date, shiftType: ShiftType, notes: String?) async throws -> ScheduledShift {
         createShiftEventCallCount += 1
         lastCreateShiftEventData = (date, shiftType)
+        lastCreateShiftEventNotes = notes
         if shouldThrowError, let error = throwError {
             throw error
         }

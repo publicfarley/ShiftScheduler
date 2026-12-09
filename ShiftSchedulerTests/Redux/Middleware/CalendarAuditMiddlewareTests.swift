@@ -162,6 +162,7 @@ struct CalendarAuditMiddlewareTests {
         await harness.store.dispatch(action: .settings(.calendarAudit(.applyFixes)))
 
         #expect(harness.calendar.createShiftEventCallCount == 1)
+        #expect(harness.calendar.lastCreateShiftEventNotes == nil)
         #expect(harness.calendar.updateShiftEventCallCount == 1)
         #expect(harness.calendar.deleteShiftEventCallCount == 1)
 

@@ -111,7 +111,7 @@ private func apply(
 
     switch fix {
     case .create(let shiftType):
-        _ = try await services.calendarService.createShiftEvent(date: date, shiftType: shiftType, notes: reason)
+        _ = try await services.calendarService.createShiftEvent(date: date, shiftType: shiftType, notes: nil)
         changeType = .created
         oldSnapshot = nil
         newSnapshot = ShiftSnapshot(from: shiftType)
