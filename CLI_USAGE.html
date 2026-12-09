@@ -552,7 +552,7 @@ shift-scheduler redo [<span class="flag">--json</span>]</code></pre>
 
         <div class="agent-block">
           <h4>07 · --data-dir sandboxes reference data only</h4>
-          <p>It does <strong>not</strong> sandbox calendar writes — those always go to the shared <code>functioncraft.ShiftScheduler</code> calendar. There's no <code>--dry-run</code> for calendar-mutating commands; confirm authorization and review <code>schedule list</code> before mutating if you need a rehearsal.</p>
+          <p>It does <strong>not</strong> sandbox calendar writes — those always go to the shared <code>functioncraft.ShiftScheduler</code> calendar. To rehearse a calendar change, add <code>--dry-run</code> (with <code>--json</code>, you get a <code>{"dryRun": true, "action", "summary", "effects", "before", "after"}</code> preview). Every command that changes data supports it except <code>sync</code> and <code>auth request</code>. It runs the same checks, writes nothing, and skips the confirmation prompt.</p>
         </div>
 
         <div class="agent-block">

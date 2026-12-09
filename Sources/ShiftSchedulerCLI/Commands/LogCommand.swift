@@ -60,6 +60,7 @@ struct LogCommand: AsyncParsableCommand {
                 EXAMPLES:
                   shift-scheduler log purge --older-than 90
                   shift-scheduler log purge --older-than 30 --force
+                  shift-scheduler log purge --older-than 30 --dry-run
                 """
         )
 
@@ -69,6 +70,7 @@ struct LogCommand: AsyncParsableCommand {
         @Flag(help: "Skip the confirmation prompt.")
         var force = false
 
+        @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
         func validate() throws {
@@ -82,6 +84,11 @@ struct LogCommand: AsyncParsableCommand {
                 let controller = options.makeController()
                 guard let cutoff = Calendar.current.date(byAdding: .day, value: -olderThan, to: Date()) else {
                     throw CLIError.invalidOperation("Could not compute the cutoff date")
+                }
+                if preview.dryRun {
+                    let count = try await controller.planPurge(olderThan: cutoff)
+                    try DryRunPreview.purgeLog(olderThanDays: olderThan, cutoff: cutoff, entries: count).print(json: options.json)
+                    return
                 }
                 try CLIRuntime.confirm(
                     "Delete all change log entries older than \(olderThan) day(s)?",

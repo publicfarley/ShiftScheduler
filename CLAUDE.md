@@ -52,6 +52,9 @@ shift-scheduler types list --json
   `undo`, `redo`, `sync`, `log purge`, `profile set`) change the user's real
   calendar or data. Confirm with the user before running one. `delete` commands
   need `--force` when run non-interactively.
+- Every write except `sync` takes `--dry-run`. It runs the same checks, writes
+  nothing, and is safe to run freely. Use it to show the user exactly what a
+  write would do before asking them to confirm.
 - There is no filter beyond `--from`/`--to`/`--weekday`; do further filtering or
   counting on the JSON output.
 - A plain `swift build` binary has no CloudKit entitlement, so `sync` only works

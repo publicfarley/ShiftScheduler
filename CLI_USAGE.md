@@ -21,8 +21,9 @@ Binary name: `shift-scheduler`. Version: `0.1.0`.
 1. [Installation & Build](#installation--build)
 2. [Quick Start](#quick-start)
 3. [Global Options](#global-options)
-4. [Exit Codes](#exit-codes)
-5. [Command Reference](#command-reference)
+4. [Dry Run](#dry-run)
+5. [Exit Codes](#exit-codes)
+6. [Command Reference](#command-reference)
    - [today](#today)
    - [schedule](#schedule)
    - [types](#types)
@@ -32,12 +33,12 @@ Binary name: `shift-scheduler`. Version: `0.1.0`.
    - [auth](#auth)
    - [sync](#sync)
    - [undo / redo](#undo--redo)
-6. [Date & Time Formats](#date--time-formats)
-7. [Referencing Objects (types & locations)](#referencing-objects-types--locations)
-8. [For LLM Agents](#for-llm-agents)
-9. [For Human Users](#for-human-users)
-10. [Data Model Notes](#data-model-notes)
-11. [Troubleshooting](#troubleshooting)
+7. [Date & Time Formats](#date--time-formats)
+8. [Referencing Objects (types & locations)](#referencing-objects-types--locations)
+9. [For LLM Agents](#for-llm-agents)
+10. [For Human Users](#for-human-users)
+11. [Data Model Notes](#data-model-notes)
+12. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -94,6 +95,60 @@ group headers) accepts:
 | `--data-dir <path>` | Override the data directory (default `~/Documents/ShiftSchedulerData`). Accepts `~` expansion. Useful for tests, multiple profiles, or sandboxing an agent's writes. |
 
 Root-level flags (on `shift-scheduler` itself): `--version`, `--help` / `-h`.
+
+---
+
+## Dry Run
+
+Every command that changes data accepts `--dry-run`:
+`schedule add/edit/delete/switch`, `undo`, `redo`, `types add/edit/delete`,
+`locations add/edit/delete`, `log purge` and `profile set`.
+
+A dry run does every read and check the real command does (calendar
+authorization, resolving types and locations, finding the event, "already of
+that type", "location in use", an empty undo stack) and then stops before the
+first write. It changes nothing: no calendar event, file, change log entry or
+undo stack. It does not prompt for confirmation, so `--force` is not needed.
+If the real command would fail, the dry run fails the same way, with the same
+error and exit code.
+
+```bash
+shift-scheduler schedule delete --event-id <ID> --dry-run
+# Dry run: nothing was changed.
+# Would delete WD: Generic Weekend Daytime Bench on 2026-12-12.
+#   - Deletes calendar event <ID>
+#   - Records the change in the change log and adds it to the undo stack (clears the redo stack)
+```
+
+With `--json`, a dry run prints a preview object instead of the command's
+normal result:
+
+```json
+{
+  "dryRun": true,
+  "action": "schedule switch",
+  "summary": "Would switch WD: Generic Weekend Daytime Bench -> D: Day Shift on 2026-12-12.",
+  "effects": ["Updates calendar event <ID> to D: Day Shift ...", "Records the change ..."],
+  "before": { "eventId": "<ID>", "date": "2026-12-12", "shiftType": { ... }, ... },
+  "after":  { "eventId": "<ID>", "date": "2026-12-12", "shiftType": { ... }, ... }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `dryRun` | Always `true`. Tells a preview apart from a real result. |
+| `action` | The command, e.g. `schedule add`, `types edit`, `undo`. |
+| `summary` | One sentence starting with "Would ...". |
+| `effects` | Each change the real command would make, in order. Text for people; don't parse it. |
+| `before` | The record as it is now, in the same shape the command normally prints. Absent when the command creates something. |
+| `after` | The record as it would be. Absent when the command removes something. `schedule add` has no `eventId` yet. |
+
+`log purge` puts `{ "cutoff": ..., "entries": <count> }` in `before`. A
+`types edit` or `locations edit` preview counts the calendar events it would
+update. It uses the same ±6-month window as the real update, and says when it
+can't count them because calendar access isn't authorized.
+
+`sync` and `auth request` have no dry run.
 
 ---
 
@@ -552,11 +607,11 @@ contract rather than parsing human-readable text:
    (`types`, `locations`, `profile`, `log`) at a scratch directory with
    `--data-dir` to avoid touching the user's real data while testing a
    workflow. Note this does **not** sandbox calendar writes — those always
-   go to the shared `functioncraft.ShiftScheduler` EventKit calendar. There
-   is currently no `--dry-run` flag for calendar-mutating commands
-   (`schedule add/edit/delete/switch`); an agent that needs a rehearsal
-   should call `auth status --json` to confirm authorization state and
-   review `schedule list` before mutating.
+   go to the shared `functioncraft.ShiftScheduler` EventKit calendar. To
+   rehearse a calendar change, use `--dry-run` instead (see
+   [Dry Run](#dry-run)): run the command with `--dry-run --json`, show the
+   `summary` to the user, and run it again without `--dry-run` once they
+   agree.
 
 9. **`undo`/`redo` are single-step and shared state.** They operate on one
    global stack, not scoped to a session or an agent — undoing after

@@ -52,6 +52,7 @@ struct TypesCommand: AsyncParsableCommand {
                 EXAMPLES:
                   shift-scheduler types add --title "Day Shift" --symbol D --location "Downtown" --start 07:00 --end 15:00
                   shift-scheduler types add --title "On Call" --symbol OC --location "Downtown" --all-day
+                  shift-scheduler types add --title "Night Shift" --symbol N --location "Downtown" --start 19:00 --end 07:00 --dry-run
                 """
         )
 
@@ -76,6 +77,7 @@ struct TypesCommand: AsyncParsableCommand {
         @Flag(name: .customLong("all-day"), help: "Create an all-day shift type instead of a timed one.")
         var allDay = false
 
+        @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
         func validate() throws {
@@ -110,6 +112,10 @@ struct TypesCommand: AsyncParsableCommand {
                     description: description,
                     location: shiftLocation
                 )
+                if preview.dryRun {
+                    try DryRunPreview.addShiftType(type).print(json: options.json)
+                    return
+                }
                 try await controller.persistence.saveShiftType(type)
                 if options.json {
                     try OutputFormatter.printJSON(ShiftTypeDTO(type))
@@ -135,6 +141,7 @@ struct TypesCommand: AsyncParsableCommand {
                 EXAMPLES:
                   shift-scheduler types edit --id "Day Shift" --symbol DS
                   shift-scheduler types edit --id <UUID> --start 08:00 --end 16:00
+                  shift-scheduler types edit --id D --start 08:00 --end 16:00 --dry-run
                 """
         )
 
@@ -162,6 +169,7 @@ struct TypesCommand: AsyncParsableCommand {
         @Flag(name: .customLong("all-day"), help: "Make this an all-day shift type.")
         var allDay = false
 
+        @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
         func validate() throws {
@@ -181,7 +189,8 @@ struct TypesCommand: AsyncParsableCommand {
         func run() async throws {
             try await CLIRuntime.run(json: options.json) {
                 let controller = options.makeController()
-                var type = try await controller.resolveShiftType(id)
+                let original = try await controller.resolveShiftType(id)
+                var type = original
                 if let title { type.title = title }
                 if let symbol { type.symbol = symbol }
                 if let description { type.shiftDescription = description }
@@ -195,6 +204,11 @@ struct TypesCommand: AsyncParsableCommand {
                         from: try DateParsing.parseTime(start),
                         to: try DateParsing.parseTime(end)
                     )
+                }
+                if preview.dryRun {
+                    let affected = await controller.eventCount(usingTypes: [type.id])
+                    try DryRunPreview.editShiftType(before: original, after: type, affectedEvents: affected).print(json: options.json)
+                    return
                 }
                 let cascadedEvents = try await controller.saveShiftTypeCascading(type)
                 if options.json {
@@ -222,6 +236,7 @@ struct TypesCommand: AsyncParsableCommand {
                 EXAMPLES:
                   shift-scheduler types delete --id "Day Shift"
                   shift-scheduler types delete --id <UUID> --force
+                  shift-scheduler types delete --id "Day Shift" --dry-run
                 """
         )
 
@@ -231,12 +246,18 @@ struct TypesCommand: AsyncParsableCommand {
         @Flag(help: "Skip the confirmation prompt.")
         var force = false
 
+        @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
         func run() async throws {
             try await CLIRuntime.run(json: options.json) {
                 let controller = options.makeController()
                 let type = try await controller.resolveShiftType(id)
+                if preview.dryRun {
+                    let referencing = await controller.eventCount(usingTypes: [type.id])
+                    try DryRunPreview.deleteShiftType(type, referencingEvents: referencing).print(json: options.json)
+                    return
+                }
                 try CLIRuntime.confirm("Delete shift type '\(type.symbol): \(type.title)'?", force: force)
                 try await controller.persistence.deleteShiftType(id: type.id)
                 if options.json {

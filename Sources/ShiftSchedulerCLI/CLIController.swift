@@ -6,18 +6,34 @@ final class CLIController {
     let persistence: PersistenceServiceProtocol
     let calendar: CalendarServiceProtocol
     let currentDay: CurrentDayServiceProtocol
+    /// Clock for change log timestamps.
+    let now: @Sendable () -> Date
 
-    init(dataDirectory: URL? = nil) {
+    convenience init(dataDirectory: URL? = nil) {
         let cloudKit = CloudKitManager()
         let shiftTypeRepository = ShiftTypeRepository(directoryURL: dataDirectory, cloudKitManager: cloudKit)
-        persistence = PersistenceService(
-            shiftTypeRepository: shiftTypeRepository,
-            locationRepository: LocationRepository(directoryURL: dataDirectory, cloudKitManager: cloudKit),
-            changeLogRepository: ChangeLogRepository(directoryURL: dataDirectory),
-            userProfileRepository: UserProfileRepository(directoryURL: dataDirectory)
+        self.init(
+            persistence: PersistenceService(
+                shiftTypeRepository: shiftTypeRepository,
+                locationRepository: LocationRepository(directoryURL: dataDirectory, cloudKitManager: cloudKit),
+                changeLogRepository: ChangeLogRepository(directoryURL: dataDirectory),
+                userProfileRepository: UserProfileRepository(directoryURL: dataDirectory)
+            ),
+            calendar: CalendarService(shiftTypeRepository: shiftTypeRepository),
+            currentDay: CurrentDayService()
         )
-        calendar = CalendarService(shiftTypeRepository: shiftTypeRepository)
-        currentDay = CurrentDayService()
+    }
+
+    init(
+        persistence: PersistenceServiceProtocol,
+        calendar: CalendarServiceProtocol,
+        currentDay: CurrentDayServiceProtocol,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.persistence = persistence
+        self.calendar = calendar
+        self.currentDay = currentDay
+        self.now = now
     }
 
     // MARK: - Authorization
@@ -122,55 +138,95 @@ final class CLIController {
     }
 
     // MARK: - Schedule operations (with audit trail + undo stack)
+    //
+    // Each operation is split in two. `plan…` does every read and check the
+    // real command needs and returns what it found; it writes nothing, so
+    // --dry-run calls only that. The second half takes the plan and writes.
 
-    func addShift(date: Date, typeReference: String, notes: String?) async throws -> ScheduledShift {
+    struct AddShiftPlan: Sendable {
+        let date: Date
+        let shiftType: ShiftType
+        let notes: String?
+    }
+
+    struct ShiftChangePlan: Sendable {
+        /// The shift as it is now.
+        let shift: ScheduledShift
+        let reason: String?
+    }
+
+    struct SwitchShiftPlan: Sendable {
+        let shift: ScheduledShift
+        let newType: ShiftType
+        let reason: String?
+    }
+
+    struct EditNotesPlan: Sendable {
+        let shift: ScheduledShift
+        let notes: String
+    }
+
+    func planAddShift(date: Date, typeReference: String, notes: String?) async throws -> AddShiftPlan {
         try await requireCalendarAuthorization()
         let type = try await resolveShiftType(typeReference)
-        let shift = try await calendar.createShiftEvent(date: date, shiftType: type, notes: notes)
-        let entry = try await makeEntry(type: .created, date: date, old: nil, new: snapshot(type), reason: notes)
+        return AddShiftPlan(date: date, shiftType: type, notes: notes)
+    }
+
+    func addShift(_ plan: AddShiftPlan) async throws -> ScheduledShift {
+        let shift = try await calendar.createShiftEvent(date: plan.date, shiftType: plan.shiftType, notes: plan.notes)
+        let entry = try await makeEntry(type: .created, date: plan.date, old: nil, new: snapshot(plan.shiftType), reason: plan.notes)
         try await record(entry)
         return shift
     }
 
-    func deleteShift(eventIdentifier: String, reason: String?) async throws -> ScheduledShift {
-        let shift = try await findShift(eventIdentifier: eventIdentifier)
-        try await calendar.deleteShiftEvent(eventIdentifier: eventIdentifier)
+    func planDeleteShift(eventIdentifier: String, reason: String?) async throws -> ShiftChangePlan {
+        ShiftChangePlan(shift: try await findShift(eventIdentifier: eventIdentifier), reason: reason)
+    }
+
+    func deleteShift(_ plan: ShiftChangePlan) async throws -> ScheduledShift {
+        try await calendar.deleteShiftEvent(eventIdentifier: plan.shift.eventIdentifier)
         let entry = try await makeEntry(
             type: .deleted,
-            date: shift.date,
-            old: shift.shiftType.map(snapshot),
+            date: plan.shift.date,
+            old: plan.shift.shiftType.map(snapshot),
             new: nil,
-            reason: reason
+            reason: plan.reason
         )
         try await record(entry)
-        return shift
+        return plan.shift
     }
 
-    func switchShift(
+    func planSwitchShift(
         eventIdentifier: String,
         toTypeReference: String,
         reason: String?
-    ) async throws -> (shift: ScheduledShift, newType: ShiftType) {
+    ) async throws -> SwitchShiftPlan {
         let shift = try await findShift(eventIdentifier: eventIdentifier)
         let newType = try await resolveShiftType(toTypeReference)
         if shift.shiftType?.id == newType.id {
             throw CLIError.invalidOperation("Shift is already of type '\(newType.title)'")
         }
-        try await calendar.updateShiftEvent(eventIdentifier: eventIdentifier, newShiftType: newType, date: shift.date)
-        let entry = try await makeEntry(
-            type: .switched,
-            date: shift.date,
-            old: shift.shiftType.map(snapshot),
-            new: snapshot(newType),
-            reason: reason
-        )
-        try await record(entry)
-        return (shift, newType)
+        return SwitchShiftPlan(shift: shift, newType: newType, reason: reason)
     }
 
-    func updateShiftNotes(eventIdentifier: String, notes: String) async throws {
-        _ = try await findShift(eventIdentifier: eventIdentifier)
-        try await calendar.updateShiftNotes(eventIdentifier: eventIdentifier, notes: notes)
+    func switchShift(_ plan: SwitchShiftPlan) async throws {
+        try await calendar.updateShiftEvent(eventIdentifier: plan.shift.eventIdentifier, newShiftType: plan.newType, date: plan.shift.date)
+        let entry = try await makeEntry(
+            type: .switched,
+            date: plan.shift.date,
+            old: plan.shift.shiftType.map(snapshot),
+            new: snapshot(plan.newType),
+            reason: plan.reason
+        )
+        try await record(entry)
+    }
+
+    func planUpdateShiftNotes(eventIdentifier: String, notes: String) async throws -> EditNotesPlan {
+        EditNotesPlan(shift: try await findShift(eventIdentifier: eventIdentifier), notes: notes)
+    }
+
+    func updateShiftNotes(_ plan: EditNotesPlan) async throws {
+        try await calendar.updateShiftNotes(eventIdentifier: plan.shift.eventIdentifier, notes: plan.notes)
     }
 
     // MARK: - Undo / Redo
@@ -179,77 +235,94 @@ final class CLIController {
     // located by date + shift type (event identifiers are not stored in
     // ChangeLogEntry).
 
-    func undo() async throws -> ChangeLogEntry {
-        var (undoStack, redoStack) = try await persistence.loadUndoRedoStacks()
+    func planUndo() async throws -> HistoryStepPlan {
+        let (undoStack, _) = try await persistence.loadUndoRedoStacks()
         guard let entry = undoStack.last else { throw CLIError.nothingToUndo }
         try await requireCalendarAuthorization()
-        try await revert(entry)
-        undoStack.removeLast()
-        redoStack.append(entry)
-        try await persistence.saveUndoRedoStacks(undo: undoStack, redo: redoStack)
-        return entry
+        return HistoryStepPlan(direction: .undo, entry: entry, mutation: try await revertMutation(for: entry))
     }
 
-    func redo() async throws -> ChangeLogEntry {
-        var (undoStack, redoStack) = try await persistence.loadUndoRedoStacks()
+    func planRedo() async throws -> HistoryStepPlan {
+        let (_, redoStack) = try await persistence.loadUndoRedoStacks()
         guard let entry = redoStack.last else { throw CLIError.nothingToRedo }
         try await requireCalendarAuthorization()
-        try await apply(entry)
-        redoStack.removeLast()
-        undoStack.append(entry)
-        try await persistence.saveUndoRedoStacks(undo: undoStack, redo: redoStack)
-        return entry
+        return HistoryStepPlan(direction: .redo, entry: entry, mutation: try await applyMutation(for: entry))
     }
 
-    /// Reverses the effect of a change log entry (undo).
-    private func revert(_ entry: ChangeLogEntry) async throws {
+    /// Makes the calendar change and moves the entry to the other stack.
+    func perform(_ plan: HistoryStepPlan) async throws -> ChangeLogEntry {
+        var (undoStack, redoStack) = try await persistence.loadUndoRedoStacks()
+        let source = plan.direction == .undo ? undoStack : redoStack
+        guard source.last?.id == plan.entry.id else {
+            throw CLIError.invalidOperation("The undo history changed while the command ran; nothing was changed")
+        }
+        try await perform(plan.mutation)
+        switch plan.direction {
+        case .undo:
+            undoStack.removeLast()
+            redoStack.append(plan.entry)
+        case .redo:
+            redoStack.removeLast()
+            undoStack.append(plan.entry)
+        }
+        try await persistence.saveUndoRedoStacks(undo: undoStack, redo: redoStack)
+        return plan.entry
+    }
+
+    private func perform(_ mutation: CalendarMutation) async throws {
+        switch mutation {
+        case .create(let date, let type):
+            _ = try await calendar.createShiftEvent(date: date, shiftType: type, notes: nil)
+        case .update(let shift, let type):
+            try await calendar.updateShiftEvent(eventIdentifier: shift.eventIdentifier, newShiftType: type, date: shift.date)
+        case .delete(let shift):
+            try await calendar.deleteShiftEvent(eventIdentifier: shift.eventIdentifier)
+        }
+    }
+
+    /// The calendar change that reverses a change log entry (undo).
+    private func revertMutation(for entry: ChangeLogEntry) async throws -> CalendarMutation {
         switch entry.changeType {
         case .switched:
             guard let old = entry.oldShiftSnapshot, let new = entry.newShiftSnapshot else {
                 throw CLIError.cannotRevert("Change entry is missing shift snapshots")
             }
             let shift = try await findShift(on: entry.scheduledShiftDate, typeId: new.shiftTypeId)
-            let oldType = try await shiftType(from: old)
-            try await calendar.updateShiftEvent(eventIdentifier: shift.eventIdentifier, newShiftType: oldType, date: shift.date)
+            return .update(shift: shift, to: try await shiftType(from: old))
         case .created:
             guard let new = entry.newShiftSnapshot else {
                 throw CLIError.cannotRevert("Change entry is missing shift snapshot")
             }
-            let shift = try await findShift(on: entry.scheduledShiftDate, typeId: new.shiftTypeId)
-            try await calendar.deleteShiftEvent(eventIdentifier: shift.eventIdentifier)
+            return .delete(shift: try await findShift(on: entry.scheduledShiftDate, typeId: new.shiftTypeId))
         case .deleted:
             guard let old = entry.oldShiftSnapshot else {
                 throw CLIError.cannotRevert("Change entry is missing shift snapshot")
             }
-            let type = try await shiftType(from: old)
-            _ = try await calendar.createShiftEvent(date: entry.scheduledShiftDate, shiftType: type, notes: nil)
+            return .create(date: entry.scheduledShiftDate, shiftType: try await shiftType(from: old))
         default:
             throw CLIError.cannotRevert("Cannot undo a '\(entry.changeType.rawValue)' operation")
         }
     }
 
-    /// Re-applies the effect of a change log entry (redo).
-    private func apply(_ entry: ChangeLogEntry) async throws {
+    /// The calendar change that re-applies a change log entry (redo).
+    private func applyMutation(for entry: ChangeLogEntry) async throws -> CalendarMutation {
         switch entry.changeType {
         case .switched:
             guard let old = entry.oldShiftSnapshot, let new = entry.newShiftSnapshot else {
                 throw CLIError.cannotRevert("Change entry is missing shift snapshots")
             }
             let shift = try await findShift(on: entry.scheduledShiftDate, typeId: old.shiftTypeId)
-            let newType = try await shiftType(from: new)
-            try await calendar.updateShiftEvent(eventIdentifier: shift.eventIdentifier, newShiftType: newType, date: shift.date)
+            return .update(shift: shift, to: try await shiftType(from: new))
         case .created:
             guard let new = entry.newShiftSnapshot else {
                 throw CLIError.cannotRevert("Change entry is missing shift snapshot")
             }
-            let type = try await shiftType(from: new)
-            _ = try await calendar.createShiftEvent(date: entry.scheduledShiftDate, shiftType: type, notes: nil)
+            return .create(date: entry.scheduledShiftDate, shiftType: try await shiftType(from: new))
         case .deleted:
             guard let old = entry.oldShiftSnapshot else {
                 throw CLIError.cannotRevert("Change entry is missing shift snapshot")
             }
-            let shift = try await findShift(on: entry.scheduledShiftDate, typeId: old.shiftTypeId)
-            try await calendar.deleteShiftEvent(eventIdentifier: shift.eventIdentifier)
+            return .delete(shift: try await findShift(on: entry.scheduledShiftDate, typeId: old.shiftTypeId))
         default:
             throw CLIError.cannotRevert("Cannot redo a '\(entry.changeType.rawValue)' operation")
         }
@@ -257,27 +330,55 @@ final class CLIController {
 
     // MARK: - Locations
 
-    func deleteLocation(_ reference: String) async throws -> Location {
+    /// Resolves the location and checks that no shift type uses it.
+    func planDeleteLocation(_ reference: String) async throws -> Location {
         let location = try await resolveLocation(reference)
         let types = try await persistence.loadShiftTypes()
         let dependents = types.filter { $0.location.id == location.id }
         guard dependents.isEmpty else {
             throw CLIError.locationInUse(name: location.name, usedBy: dependents.map(\.title))
         }
-        try await persistence.deleteLocation(id: location.id)
         return location
+    }
+
+    func deleteLocation(_ location: Location) async throws {
+        try await persistence.deleteLocation(id: location.id)
+    }
+
+    func planEditLocation(_ reference: String, name: String?, address: String?) async throws -> EditLocationPlan {
+        let before = try await resolveLocation(reference)
+        var after = before
+        if let name { after.name = name }
+        if let address { after.address = address }
+        let dependents = try await persistence.loadShiftTypes().filter { $0.location.id == before.id }
+        let affectedEvents = dependents.isEmpty ? 0 : await eventCount(usingTypes: Set(dependents.map(\.id)))
+        return EditLocationPlan(before: before, after: after, dependentTypes: dependents, affectedEvents: affectedEvents)
     }
 
     /// Saves an edited location and cascades the change to shift types and,
     /// when the calendar is available, existing calendar events.
-    func editLocation(_ reference: String, name: String?, address: String?) async throws -> (location: Location, cascadedTypes: Int, cascadedEvents: Int) {
-        var location = try await resolveLocation(reference)
-        if let name { location.name = name }
-        if let address { location.address = address }
-        try await persistence.saveLocation(location)
-        let updatedTypes = try await persistence.updateShiftTypesWithLocation(location)
+    func editLocation(_ plan: EditLocationPlan) async throws -> (cascadedTypes: Int, cascadedEvents: Int) {
+        try await persistence.saveLocation(plan.after)
+        let updatedTypes = try await persistence.updateShiftTypesWithLocation(plan.after)
         let cascadedEvents = await cascadeToCalendar(updatedTypes)
-        return (location, updatedTypes.count, cascadedEvents)
+        return (updatedTypes.count, cascadedEvents)
+    }
+
+    // MARK: - Change log
+
+    /// Number of change log entries a purge with this cutoff would delete.
+    func planPurge(olderThan cutoff: Date) async throws -> Int {
+        ChangeLogPurge.count(in: try await persistence.loadChangeLogEntries(), olderThan: cutoff)
+    }
+
+    // MARK: - Counting calendar events
+
+    /// Calendar events in the cascade range that use any of these shift types,
+    /// or nil when the calendar is not authorized (the cascade is then skipped).
+    func eventCount(usingTypes typeIds: Set<UUID>) async -> Int? {
+        guard (try? await calendar.isCalendarAuthorized()) == true,
+              let shifts = try? await calendar.loadShiftsForExtendedRange() else { return nil }
+        return ShiftCascade.affectedEventCount(in: shifts, typeIds: typeIds)
     }
 
     // MARK: - Shift types
@@ -324,7 +425,7 @@ final class CLIController {
         let profile = try await persistence.loadUserProfile()
         let name = profile.displayName.isEmpty ? "CLI" : profile.displayName
         return ChangeLogEntry(
-            timestamp: Date(),
+            timestamp: now(),
             userId: profile.userId,
             userDisplayName: name,
             changeType: type,

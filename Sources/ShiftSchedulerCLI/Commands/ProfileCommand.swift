@@ -54,6 +54,7 @@ struct ProfileCommand: AsyncParsableCommand {
                 EXAMPLES:
                   shift-scheduler profile set --name "Alex"
                   shift-scheduler profile set --retention 90_days --auto-purge true
+                  shift-scheduler profile set --name "Alex" --dry-run
                 """
         )
 
@@ -66,6 +67,7 @@ struct ProfileCommand: AsyncParsableCommand {
         @Option(name: .customLong("auto-purge"), help: "Enable or disable automatic purging (true/false).")
         var autoPurge: Bool?
 
+        @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
         func validate() throws {
@@ -81,12 +83,17 @@ struct ProfileCommand: AsyncParsableCommand {
         func run() async throws {
             try await CLIRuntime.run(json: options.json) {
                 let controller = options.makeController()
-                var profile = try await controller.persistence.loadUserProfile()
+                let original = try await controller.persistence.loadUserProfile()
+                var profile = original
                 if let name { profile.displayName = name }
                 if let retention, let policy = ChangeLogRetentionPolicy(rawValue: retention) {
                     profile.retentionPolicy = policy
                 }
                 if let autoPurge { profile.autoPurgeEnabled = autoPurge }
+                if preview.dryRun {
+                    try DryRunPreview.setProfile(before: original, after: profile).print(json: options.json)
+                    return
+                }
                 try await controller.persistence.saveUserProfile(profile)
                 if options.json {
                     try OutputFormatter.printJSON(ProfileDTO(profile))

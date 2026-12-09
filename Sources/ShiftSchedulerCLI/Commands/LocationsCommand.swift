@@ -48,6 +48,7 @@ struct LocationsCommand: AsyncParsableCommand {
             discussion: """
                 EXAMPLES:
                   shift-scheduler locations add --name "Downtown" --address "123 Main St"
+                  shift-scheduler locations add --name "Downtown" --address "123 Main St" --dry-run
                 """
         )
 
@@ -57,12 +58,17 @@ struct LocationsCommand: AsyncParsableCommand {
         @Option(help: "Street address of the location.")
         var address: String
 
+        @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
         func run() async throws {
             try await CLIRuntime.run(json: options.json) {
                 let controller = options.makeController()
                 let location = Location(name: name, address: address)
+                if preview.dryRun {
+                    try DryRunPreview.addLocation(location).print(json: options.json)
+                    return
+                }
                 try await controller.persistence.saveLocation(location)
                 if options.json {
                     try OutputFormatter.printJSON(LocationDTO(location))
@@ -86,6 +92,7 @@ struct LocationsCommand: AsyncParsableCommand {
 
                 EXAMPLES:
                   shift-scheduler locations edit --id "Downtown" --address "456 Oak Ave"
+                  shift-scheduler locations edit --id "Downtown" --name "Main Campus" --dry-run
                 """
         )
 
@@ -98,6 +105,7 @@ struct LocationsCommand: AsyncParsableCommand {
         @Option(help: "New address.")
         var address: String?
 
+        @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
         func validate() throws {
@@ -109,11 +117,16 @@ struct LocationsCommand: AsyncParsableCommand {
         func run() async throws {
             try await CLIRuntime.run(json: options.json) {
                 let controller = options.makeController()
-                let result = try await controller.editLocation(id, name: name, address: address)
+                let plan = try await controller.planEditLocation(id, name: name, address: address)
+                if preview.dryRun {
+                    try DryRunPreview.editLocation(plan).print(json: options.json)
+                    return
+                }
+                let result = try await controller.editLocation(plan)
                 if options.json {
-                    try OutputFormatter.printJSON(LocationDTO(result.location))
+                    try OutputFormatter.printJSON(LocationDTO(plan.after))
                 } else {
-                    print("Updated location '\(result.location.name)'.")
+                    print("Updated location '\(plan.after.name)'.")
                     if result.cascadedTypes > 0 {
                         print("Updated \(result.cascadedTypes) shift type(s) referencing it.")
                     }
@@ -137,6 +150,7 @@ struct LocationsCommand: AsyncParsableCommand {
                 EXAMPLES:
                   shift-scheduler locations delete --id "Downtown"
                   shift-scheduler locations delete --id <UUID> --force
+                  shift-scheduler locations delete --id "Downtown" --dry-run
                 """
         )
 
@@ -146,18 +160,23 @@ struct LocationsCommand: AsyncParsableCommand {
         @Flag(help: "Skip the confirmation prompt.")
         var force = false
 
+        @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
         func run() async throws {
             try await CLIRuntime.run(json: options.json) {
                 let controller = options.makeController()
-                let location = try await controller.resolveLocation(id)
+                let location = try await controller.planDeleteLocation(id)
+                if preview.dryRun {
+                    try DryRunPreview.deleteLocation(location).print(json: options.json)
+                    return
+                }
                 try CLIRuntime.confirm("Delete location '\(location.name)'?", force: force)
-                let deleted = try await controller.deleteLocation(id)
+                try await controller.deleteLocation(location)
                 if options.json {
-                    try OutputFormatter.printJSON(LocationDTO(deleted))
+                    try OutputFormatter.printJSON(LocationDTO(location))
                 } else {
-                    print("Deleted location '\(deleted.name)'.")
+                    print("Deleted location '\(location.name)'.")
                 }
             }
         }

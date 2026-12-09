@@ -84,6 +84,7 @@ struct ScheduleCommand: AsyncParsableCommand {
                 EXAMPLES:
                   shift-scheduler schedule add --date tomorrow --type "Day Shift"
                   shift-scheduler schedule add --date 2026-07-15 --type D --notes "Covering for Sam"
+                  shift-scheduler schedule add --date tomorrow --type D --dry-run
                 """
         )
 
@@ -96,13 +97,19 @@ struct ScheduleCommand: AsyncParsableCommand {
         @Option(help: "Optional notes to attach to the shift.")
         var notes: String?
 
+        @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
         func run() async throws {
             try await CLIRuntime.run(json: options.json) {
                 let controller = options.makeController()
                 let shiftDate = try DateParsing.parseDate(date)
-                let shift = try await controller.addShift(date: shiftDate, typeReference: type, notes: notes)
+                let plan = try await controller.planAddShift(date: shiftDate, typeReference: type, notes: notes)
+                if preview.dryRun {
+                    try DryRunPreview.addShift(date: plan.date, type: plan.shiftType, notes: plan.notes).print(json: options.json)
+                    return
+                }
+                let shift = try await controller.addShift(plan)
                 if options.json {
                     try OutputFormatter.printJSON(ShiftDTO(shift))
                 } else {
@@ -127,6 +134,7 @@ struct ScheduleCommand: AsyncParsableCommand {
                 EXAMPLES:
                   shift-scheduler schedule edit --event-id <ID> --notes "Trade with Alex"
                   shift-scheduler schedule edit --event-id <ID> --notes ""
+                  shift-scheduler schedule edit --event-id <ID> --notes "Trade with Alex" --dry-run
                 """
         )
 
@@ -136,12 +144,18 @@ struct ScheduleCommand: AsyncParsableCommand {
         @Option(help: "New notes for the shift (replaces existing notes; empty string clears).")
         var notes: String
 
+        @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
         func run() async throws {
             try await CLIRuntime.run(json: options.json) {
                 let controller = options.makeController()
-                try await controller.updateShiftNotes(eventIdentifier: eventId, notes: notes)
+                let plan = try await controller.planUpdateShiftNotes(eventIdentifier: eventId, notes: notes)
+                if preview.dryRun {
+                    try DryRunPreview.editNotes(shift: plan.shift, notes: plan.notes).print(json: options.json)
+                    return
+                }
+                try await controller.updateShiftNotes(plan)
                 if options.json {
                     try OutputFormatter.printJSON(["eventId": eventId, "notes": notes])
                 } else {
@@ -159,11 +173,13 @@ struct ScheduleCommand: AsyncParsableCommand {
             abstract: "Delete a shift from the calendar and record it in the change log.",
             discussion: """
                 Prompts for confirmation; pass --force to skip (required when no
-                interactive terminal is available).
+                interactive terminal is available). --dry-run shows what would be
+                deleted without prompting.
 
                 EXAMPLES:
                   shift-scheduler schedule delete --event-id <ID>
                   shift-scheduler schedule delete --event-id <ID> --force --reason "Shift cancelled"
+                  shift-scheduler schedule delete --event-id <ID> --dry-run
                 """
         )
 
@@ -176,18 +192,23 @@ struct ScheduleCommand: AsyncParsableCommand {
         @Flag(help: "Skip the confirmation prompt.")
         var force = false
 
+        @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
         func run() async throws {
             try await CLIRuntime.run(json: options.json) {
                 let controller = options.makeController()
-                let shift = try await controller.findShift(eventIdentifier: eventId)
-                let title = shift.shiftType.map { "\($0.symbol): \($0.title)" } ?? "shift"
+                let plan = try await controller.planDeleteShift(eventIdentifier: eventId, reason: reason)
+                if preview.dryRun {
+                    try DryRunPreview.deleteShift(shift: plan.shift, reason: plan.reason).print(json: options.json)
+                    return
+                }
+                let title = plan.shift.shiftType.map { "\($0.symbol): \($0.title)" } ?? "shift"
                 try CLIRuntime.confirm(
-                    "Delete \(title) on \(OutputFormatter.dayString(shift.date))?",
+                    "Delete \(title) on \(OutputFormatter.dayString(plan.shift.date))?",
                     force: force
                 )
-                let deleted = try await controller.deleteShift(eventIdentifier: eventId, reason: reason)
+                let deleted = try await controller.deleteShift(plan)
                 if options.json {
                     try OutputFormatter.printJSON(ShiftDTO(deleted))
                 } else {
@@ -210,6 +231,7 @@ struct ScheduleCommand: AsyncParsableCommand {
                 EXAMPLES:
                   shift-scheduler schedule switch --event-id <ID> --to "Night Shift"
                   shift-scheduler schedule switch --event-id <ID> --to N --reason "Traded with Alex"
+                  shift-scheduler schedule switch --event-id <ID> --to N --dry-run
                 """
         )
 
@@ -222,16 +244,24 @@ struct ScheduleCommand: AsyncParsableCommand {
         @Option(help: "Optional reason recorded in the change log.")
         var reason: String?
 
+        @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
         func run() async throws {
             try await CLIRuntime.run(json: options.json) {
                 let controller = options.makeController()
-                let (shift, newType) = try await controller.switchShift(
+                let plan = try await controller.planSwitchShift(
                     eventIdentifier: eventId,
                     toTypeReference: to,
                     reason: reason
                 )
+                if preview.dryRun {
+                    try DryRunPreview.switchShift(shift: plan.shift, to: plan.newType, reason: plan.reason).print(json: options.json)
+                    return
+                }
+                try await controller.switchShift(plan)
+                let shift = plan.shift
+                let newType = plan.newType
                 if options.json {
                     let updated = try await controller.findShift(eventIdentifier: eventId)
                     try OutputFormatter.printJSON(ShiftDTO(updated))

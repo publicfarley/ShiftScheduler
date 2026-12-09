@@ -1,0 +1,181 @@
+import Foundation
+@testable import ShiftSchedulerCLI
+
+// In-memory services for CLIController tests. Every write is recorded in
+// `writes`, so a test can check that planning changes nothing.
+
+actor FakeCalendar: CalendarServiceProtocol {
+    var authorized: Bool
+    var shifts: [ScheduledShift]
+    private(set) var writes: [String] = []
+
+    init(authorized: Bool = true, shifts: [ScheduledShift] = []) {
+        self.authorized = authorized
+        self.shifts = shifts
+    }
+
+    func isCalendarAuthorized() async throws -> Bool { authorized }
+    func requestCalendarAccess() async throws -> Bool { authorized }
+
+    func loadShifts(from startDate: Date, to endDate: Date) async throws -> [ScheduledShift] {
+        shifts.filter { $0.date >= startDate && $0.date < endDate }
+    }
+    func loadShiftsForNext30Days() async throws -> [ScheduledShift] { shifts }
+    func loadShiftsForCurrentMonth() async throws -> [ScheduledShift] { shifts }
+    func loadShiftsForExtendedRange() async throws -> [ScheduledShift] { shifts }
+    func loadShiftsAroundMonth(_ pivotMonth: Date, monthOffset: Int) async throws -> (shifts: [ScheduledShift], rangeStart: Date, rangeEnd: Date) {
+        (shifts, pivotMonth, pivotMonth)
+    }
+    func loadShiftData(from startDate: Date, to endDate: Date) async throws -> [ScheduledShiftData] { [] }
+    func loadShiftDataForToday() async throws -> [ScheduledShiftData] { [] }
+    func loadShiftDataForTomorrow() async throws -> [ScheduledShiftData] { [] }
+
+    func createShiftEvent(date: Date, shiftType: ShiftType, notes: String?) async throws -> ScheduledShift {
+        writes.append("createShiftEvent")
+        let shift = ScheduledShift(eventIdentifier: "new-\(shifts.count)", shiftType: shiftType, date: date, notes: notes)
+        shifts.append(shift)
+        return shift
+    }
+    func updateShiftEvent(eventIdentifier: String, newShiftType: ShiftType, date: Date) async throws {
+        writes.append("updateShiftEvent \(eventIdentifier)")
+    }
+    func deleteShiftEvent(eventIdentifier: String) async throws {
+        writes.append("deleteShiftEvent \(eventIdentifier)")
+    }
+    func deleteMultipleShiftEvents(_ eventIdentifiers: [String]) async throws -> Int {
+        writes.append("deleteMultipleShiftEvents")
+        return eventIdentifiers.count
+    }
+    func updateEventsWithShiftType(_ shiftType: ShiftType) async throws -> Int {
+        writes.append("updateEventsWithShiftType")
+        return 0
+    }
+    func updateShiftNotes(eventIdentifier: String, notes: String) async throws {
+        writes.append("updateShiftNotes \(eventIdentifier)")
+    }
+    func resyncAllCalendarEvents() async throws -> (updated: Int, total: Int) {
+        writes.append("resyncAllCalendarEvents")
+        return (0, 0)
+    }
+    func markShiftAsSick(eventIdentifier: String, isSickDay: Bool, reason: String?) async throws {
+        writes.append("markShiftAsSick")
+    }
+    func recoverShiftTypeData() async throws -> CalendarShiftTypeRecovery.Result {
+        CalendarShiftTypeRecovery.Result(shiftTypes: [], locations: [])
+    }
+    func availableCalendars() async throws -> [CalendarAudit.AuditCalendar] { [] }
+    func loadCalendarEvents(calendarIdentifier: String, from startDate: Date, through endDate: Date) async throws -> [CalendarAudit.ExternalEvent] { [] }
+}
+
+actor FakePersistence: PersistenceServiceProtocol {
+    var shiftTypes: [ShiftType]
+    var locations: [Location]
+    var changeLog: [ChangeLogEntry]
+    var undoStack: [ChangeLogEntry]
+    var redoStack: [ChangeLogEntry]
+    var profile = UserProfile(displayName: "Tester")
+    private(set) var writes: [String] = []
+
+    init(
+        shiftTypes: [ShiftType] = [],
+        locations: [Location] = [],
+        changeLog: [ChangeLogEntry] = [],
+        undoStack: [ChangeLogEntry] = [],
+        redoStack: [ChangeLogEntry] = []
+    ) {
+        self.shiftTypes = shiftTypes
+        self.locations = locations
+        self.changeLog = changeLog
+        self.undoStack = undoStack
+        self.redoStack = redoStack
+    }
+
+    func loadShiftTypes() async throws -> [ShiftType] { shiftTypes }
+    func saveShiftType(_ shiftType: ShiftType) async throws { writes.append("saveShiftType") }
+    func deleteShiftType(id: UUID) async throws { writes.append("deleteShiftType") }
+    func updateShiftTypesWithLocation(_ location: Location) async throws -> [ShiftType] {
+        writes.append("updateShiftTypesWithLocation")
+        return shiftTypes.filter { $0.location.id == location.id }
+    }
+
+    func loadLocations() async throws -> [Location] { locations }
+    func saveLocation(_ location: Location) async throws { writes.append("saveLocation") }
+    func deleteLocation(id: UUID) async throws { writes.append("deleteLocation") }
+
+    func restoreMissing(shiftTypes: [ShiftType], locations: [Location]) async throws -> (shiftTypes: Int, locations: Int) {
+        writes.append("restoreMissing")
+        return (0, 0)
+    }
+    func pullFromCloudKit() async throws -> (shiftTypes: Int, locations: Int) {
+        writes.append("pullFromCloudKit")
+        return (0, 0)
+    }
+
+    func loadChangeLogEntries() async throws -> [ChangeLogEntry] { changeLog }
+    func addChangeLogEntry(_ entry: ChangeLogEntry) async throws {
+        writes.append("addChangeLogEntry")
+        changeLog.append(entry)
+    }
+    func addMultipleChangeLogEntries(_ entries: [ChangeLogEntry]) async throws { writes.append("addMultipleChangeLogEntries") }
+    func deleteChangeLogEntry(id: UUID) async throws { writes.append("deleteChangeLogEntry") }
+    func purgeOldChangeLogEntries(olderThan cutoffDate: Date) async throws -> Int {
+        writes.append("purgeOldChangeLogEntries")
+        return 0
+    }
+    func getChangeLogMetadata() async throws -> (count: Int, oldestDate: Date?) { (changeLog.count, nil) }
+
+    func loadUndoRedoStacks() async throws -> (undo: [ChangeLogEntry], redo: [ChangeLogEntry]) { (undoStack, redoStack) }
+    func saveUndoRedoStacks(undo: [ChangeLogEntry], redo: [ChangeLogEntry]) async throws {
+        writes.append("saveUndoRedoStacks")
+        undoStack = undo
+        redoStack = redo
+    }
+
+    func loadUserProfile() async throws -> UserProfile { profile }
+    func saveUserProfile(_ profile: UserProfile) async throws { writes.append("saveUserProfile") }
+}
+
+// MARK: - Fixtures
+
+enum Fixture {
+    static let calendar = Calendar(identifier: .gregorian)
+
+    static func day(_ year: Int, _ month: Int, _ day: Int) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day)) ?? .distantPast
+    }
+
+    static let hospital = Location(name: "Work", address: "237 Barton St. E.")
+    static let clinic = Location(name: "Clinic", address: "1 King St.")
+
+    static let dayShift = ShiftType(
+        symbol: "D",
+        duration: .scheduled(from: HourMinuteTime(hour: 7, minute: 0), to: HourMinuteTime(hour: 15, minute: 0)),
+        title: "Day Shift",
+        description: "",
+        location: hospital
+    )
+
+    static let nightShift = ShiftType(
+        symbol: "N",
+        duration: .scheduled(from: HourMinuteTime(hour: 19, minute: 0), to: HourMinuteTime(hour: 7, minute: 0)),
+        title: "Night Shift",
+        description: "",
+        location: hospital
+    )
+
+    static func shift(_ id: String, _ type: ShiftType, on date: Date, notes: String? = nil) -> ScheduledShift {
+        ScheduledShift(eventIdentifier: id, shiftType: type, date: date, notes: notes)
+    }
+
+    static func entry(_ change: ChangeType, on date: Date, old: ShiftType? = nil, new: ShiftType? = nil, at timestamp: Date? = nil) -> ChangeLogEntry {
+        ChangeLogEntry(
+            timestamp: timestamp ?? date,
+            userId: UUID(),
+            userDisplayName: "Tester",
+            changeType: change,
+            scheduledShiftDate: date,
+            oldShiftSnapshot: old.map(ShiftSnapshot.init(from:)),
+            newShiftSnapshot: new.map(ShiftSnapshot.init(from:))
+        )
+    }
+}
