@@ -234,8 +234,14 @@ private struct TodayShiftSection: View {
     @Environment(\.reduxStore) var store
     @Binding var cardOffset: CGFloat
     @Binding var cardOpacity: Double
+    /// Quick Actions start hidden; the header's Actions button reveals them.
+    @State private var showsQuickActions = false
 
     var body: some View {
+        let todayShifts = store.state.today.scheduledShifts.filter { shift in
+            shift.startsOn(date: Date())
+        }
+
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 HStack(spacing: 8) {
@@ -247,6 +253,9 @@ private struct TodayShiftSection: View {
                         .font(.callout)
                         .fontWeight(.semibold)
                         .foregroundColor(.secondary)
+                        // Leaves room for the Actions button on narrow phones.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
 
                 Spacer()
@@ -255,10 +264,10 @@ private struct TodayShiftSection: View {
                     ProgressView()
                         .scaleEffect(0.8)
                 }
-            }
 
-            let todayShifts = store.state.today.scheduledShifts.filter { shift in
-                shift.startsOn(date: Date())
+                if !todayShifts.isEmpty {
+                    QuickActionsToggleButton(isExpanded: $showsQuickActions)
+                }
             }
 
             if !todayShifts.isEmpty {
@@ -266,11 +275,8 @@ private struct TodayShiftSection: View {
                     MultiShiftCarousel(shifts: todayShifts)
                         .frame(minHeight: 200)
 
-                    Divider()
-                        .padding(.vertical, 4)
-
-                    if let firstShift = todayShifts.first {
-                        QuickActionsView(shift: firstShift)
+                    if showsQuickActions, let firstShift = todayShifts.first {
+                        QuickActionsView(shift: firstShift, showsTitle: false)
                     }
                 }
                 .offset(x: cardOffset)
@@ -328,8 +334,15 @@ private struct TodayShiftSection: View {
 
 private struct TomorrowShiftSection: View {
     @Environment(\.reduxStore) var store
+    /// Quick Actions start hidden; the header's Actions button reveals them.
+    @State private var showsQuickActions = false
 
     var body: some View {
+        let tomorrowShifts = store.state.today.scheduledShifts.filter { shift in
+            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+            return shift.startsOn(date: tomorrow)
+        }
+
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "moon.stars.fill")
@@ -340,22 +353,70 @@ private struct TomorrowShiftSection: View {
                     .font(.callout)
                     .fontWeight(.semibold)
                     .foregroundColor(.secondary)
-            }
 
-            let tomorrowShifts = store.state.today.scheduledShifts.filter { shift in
-                let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
-                return shift.startsOn(date: tomorrow)
+                Spacer()
+
+                if !tomorrowShifts.isEmpty {
+                    QuickActionsToggleButton(isExpanded: $showsQuickActions)
+                }
             }
 
             CompactMultiShiftCarousel(shifts: tomorrowShifts)
 
-            if let firstShift = tomorrowShifts.first {
-                Divider()
-                    .padding(.vertical, 4)
-
-                QuickActionsView(shift: firstShift)
+            if showsQuickActions, let firstShift = tomorrowShifts.first {
+                QuickActionsView(shift: firstShift, showsTitle: false)
             }
         }
+    }
+}
+
+// MARK: - Quick Actions Toggle Button
+
+/// The "Actions" pill in the Today and Tomorrow card headers.
+/// Shows or hides that card's Quick Actions, the same way the Notes row on a shift card does.
+private struct QuickActionsToggleButton: View {
+    @Binding var isExpanded: Bool
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+
+    var body: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            if reduceMotion {
+                isExpanded.toggle()
+            } else {
+                withAnimation(.spring(response: 0.3)) {
+                    isExpanded.toggle()
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "bolt.fill")
+                    .font(.caption)
+
+                Text("Actions")
+                    .font(.footnote)
+                    .fontWeight(.semibold)
+
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.bold))
+                    .rotationEffect(.degrees(isExpanded ? 180 : 0))
+            }
+            .foregroundColor(isExpanded ? .white : .purple)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(
+                Capsule()
+                    .fill(isExpanded ? Color.purple : Color.purple.opacity(0.1))
+            )
+            // Grow the tap target to about 44pt without making the header taller.
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+            .padding(.vertical, -6)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Quick actions")
+        .accessibilityValue(isExpanded ? "Shown" : "Hidden")
+        .accessibilityHint(isExpanded ? "Hides switch, delete, notes and sick" : "Shows switch, delete, notes and sick")
     }
 }
 

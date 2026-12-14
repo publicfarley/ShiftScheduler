@@ -9,6 +9,9 @@ struct QuickActionsView: View {
     let shift: ScheduledShift
     /// Which feature's actions the buttons dispatch
     var feature: ShiftChangeSheet.ShiftSwitchFeature = .today
+    /// Hide the "Quick Actions" title when the caller already labels the actions,
+    /// as the Today tab's Actions button does.
+    var showsTitle: Bool = true
 
     @State private var showDeleteConfirmation = false
     @State private var showEditNotesSheet = false
@@ -19,26 +22,28 @@ struct QuickActionsView: View {
     var body: some View {
         VStack(spacing: 12) {
             // Section Title
-            HStack {
-                HStack(spacing: 8) {
-                    Image(systemName: "bolt.fill")
-                        .font(.callout)
-                        .foregroundColor(.purple)
-                        .frame(width: 24, height: 24)
-                        .background(
-                            Circle()
-                                .fill(Color.purple.opacity(0.1))
-                        )
+            if showsTitle {
+                HStack {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bolt.fill")
+                            .font(.callout)
+                            .foregroundColor(.purple)
+                            .frame(width: 24, height: 24)
+                            .background(
+                                Circle()
+                                    .fill(Color.purple.opacity(0.1))
+                            )
 
-                    Text("Quick Actions")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.primary)
+                        Text("Quick Actions")
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.primary)
+                    }
+
+                    Spacer()
                 }
-
-                Spacer()
+                .padding(.horizontal, 4)
             }
-            .padding(.horizontal, 4)
 
             // Three action buttons in a row
             HStack(spacing: 12) {
