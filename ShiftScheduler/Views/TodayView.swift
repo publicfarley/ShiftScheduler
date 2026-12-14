@@ -419,13 +419,7 @@ private struct WeekSummarySection: View {
                 return shift.date >= today && shift.date <= next7Days
             }
 
-            let shiftTypeCounts = Dictionary(grouping: weekShifts, by: { $0.shiftType?.id })
-                .compactMap { (typeId, shifts) -> ShiftTypeSummary? in
-                    guard let shiftType = shifts.first?.shiftType else { return nil }
-                    return ShiftTypeSummary(shiftType: shiftType, count: shifts.count)
-                }
-                .filter { $0.count > 0 }
-                .sorted { $0.count > $1.count }
+            let shiftTypeCounts = ShiftTypeSummary.chronological(from: weekShifts)
 
             if shiftTypeCounts.isEmpty {
                 EmptyWeekSummaryCard(onScheduleShifts: {
