@@ -548,3 +548,49 @@ private struct WeekSummarySection: View {
     TodayView()
         .environment(\.reduxStore, previewStore)
 }
+
+#Preview("Today – Day + Night") {
+    let location = Location(id: UUID(), name: "Riverside General Hospital", address: "1200 River Road")
+
+    let day = ShiftType(
+        id: UUID(),
+        symbol: "☀️",
+        duration: .scheduled(from: HourMinuteTime(hour: 7, minute: 0), to: HourMinuteTime(hour: 15, minute: 0)),
+        title: "Day Shift",
+        description: "Standard day shift on the main ward.",
+        location: location
+    )
+    let night = ShiftType(
+        id: UUID(),
+        symbol: "🌙",
+        duration: .scheduled(from: HourMinuteTime(hour: 23, minute: 0), to: HourMinuteTime(hour: 7, minute: 0)),
+        title: "Night Shift",
+        description: "Overnight shift on the main ward.",
+        location: location
+    )
+
+    let today = Calendar.current.startOfDay(for: Date())
+    let shifts = [
+        ScheduledShift(id: UUID(), eventIdentifier: "preview-day", shiftType: day, date: today),
+        ScheduledShift(id: UUID(), eventIdentifier: "preview-night", shiftType: night, date: today)
+    ]
+
+    let previewStore: Store<AppState, AppAction> = {
+        var state = AppState()
+        state.today.scheduledShifts = shifts
+        state.isCalendarAuthorized = true
+        state.isCalendarAuthorizationVerified = true
+
+        // Answers the view's load request with the mock shifts; no real calendar access.
+        let mockLoad: Middleware<AppState, AppAction> = { _, action, _, dispatch in
+            if case .today(.loadShifts) = action {
+                await dispatch(.today(.shiftsLoaded(.success(shifts))))
+            }
+        }
+
+        return Store(state: state, reducer: appReducer, services: ServiceContainer(), middlewares: [mockLoad])
+    }()
+
+    TodayView()
+        .environment(\.reduxStore, previewStore)
+}

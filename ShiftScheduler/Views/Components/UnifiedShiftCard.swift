@@ -64,30 +64,7 @@ struct UnifiedShiftCard: View {
 
                     // Content area
                     VStack(alignment: .leading, spacing: 12) {
-                        // Header row: Status badge + Title + Location name
-                        HStack(alignment: .top, spacing: 12) {
-                            StatusBadge(status: shiftStatus)
-
-                            Text(shiftType.title)
-                                .font(.headline)
-                                .fontWeight(.semibold)
-                                .foregroundColor(.primary)
-                                .lineLimit(2)
-
-                            Spacer(minLength: 0)
-
-                            // Location name (right aligned)
-                            HStack(spacing: 4) {
-                                Image(systemName: "location.fill")
-                                    .font(.caption2)
-                                    .foregroundColor(cardColor)
-                                Text(shiftType.location.name)
-                                    .font(.caption)
-                                    .fontWeight(.medium)
-                                    .foregroundColor(.primary)
-                                    .lineLimit(1)
-                            }
-                        }
+                        header(for: shiftType)
 
                         // Symbol inline with time range (prominent)
                         HStack(spacing: 8) {
@@ -238,6 +215,52 @@ struct UnifiedShiftCard: View {
         }
         .onLongPressGesture {
             handleLongPress()
+        }
+    }
+
+    /// Status badge, title and location name. The location sits at the right of
+    /// the title when everything fits on one line, otherwise on its own line, so
+    /// neither gets squeezed in narrow cards.
+    private func header(for shiftType: ShiftType) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                StatusBadge(status: shiftStatus)
+                titleText(shiftType.title)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                locationLabel(shiftType.location.name)
+                    .lineLimit(1)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 12) {
+                    StatusBadge(status: shiftStatus)
+                    titleText(shiftType.title)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                locationLabel(shiftType.location.name)
+                    .lineLimit(2)
+            }
+        }
+    }
+
+    private func titleText(_ title: String) -> some View {
+        Text(title)
+            .font(.headline)
+            .fontWeight(.semibold)
+            .foregroundColor(.primary)
+    }
+
+    private func locationLabel(_ name: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "location.fill")
+                .font(.caption2)
+                .foregroundColor(cardColor)
+            Text(name)
+                .font(.caption)
+                .fontWeight(.medium)
+                .foregroundColor(.primary)
         }
     }
 

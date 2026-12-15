@@ -51,6 +51,7 @@ struct StatusBadge: View {
                 .font(.caption)
                 .fontWeight(.medium)
                 .foregroundColor(status.color)
+                .lineLimit(1)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -58,6 +59,8 @@ struct StatusBadge: View {
             Capsule()
                 .fill(status.color.opacity(0.08))
         )
+        // Never squeezed by its neighbours, so the word can't break mid-way.
+        .fixedSize()
     }
 }
 
