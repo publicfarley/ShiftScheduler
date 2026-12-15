@@ -8,6 +8,19 @@ struct ScheduleView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var listOpacity: Double = 1
     @State private var showBulkDeleteConfirmation = false
+    /// Cards whose Quick Actions are revealed. Keyed by event identifier because
+    /// a shift's `id` can change every time the calendar is reloaded.
+    @State private var shiftsShowingQuickActions: Set<String> = []
+    @State private var scrollPosition = ScrollPosition()
+    // The values below are only read from event handlers, never from `body`,
+    // so updating them while scrolling doesn't redraw the screen.
+    @State private var scrollOffset: CGFloat = 0
+    /// Bottom edge of the area above the tab bar, in global coordinates.
+    @State private var safeAreaBottom: CGFloat = 0
+    /// List position from before each card's actions were revealed.
+    @State private var offsetsBeforeReveal: [String: CGFloat] = [:]
+    /// The card whose actions were just opened and may need scrolling into view.
+    @State private var shiftAwaitingReveal: String?
     /// Widest the stacked calendar + shift list grows before centering, so wide
     /// iPad windows keep the same calendar-above-shifts layout as portrait.
     private let maxContentWidth: CGFloat = 820
@@ -325,9 +338,27 @@ struct ScheduleView: View {
                 .padding(.vertical, 4)
                 .readableContentWidth(maxContentWidth)
             }
+            // Room to scroll the last items above the floating assistant button.
+            .contentMargins(.bottom, AssistantButtonModifier.clearance, for: .scrollContent)
+            .scrollPosition($scrollPosition)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top
+            } action: { _, offset in
+                scrollOffset = offset
+            }
         }
-        .ignoresSafeArea(edges: .bottom)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.frame(in: .global).maxY
+        } action: { bottom in
+            safeAreaBottom = bottom
+        }
+        .onChange(of: offersQuickActions) { _, offered in
+            if !offered {
+                hideAllQuickActions()
+            }
+        }
         .onChange(of: store.state.schedule.selectedDate) { _, _ in
+            hideAllQuickActions()
             resetListAnimation()
         }
     }
@@ -441,14 +472,27 @@ struct ScheduleView: View {
             .padding(.horizontal)
 
             // Shifts
-            VStack(spacing: 12) {
+            VStack(spacing: 20) {
                 ForEach(store.state.schedule.filteredShifts, id: \.id) { shift in
-                    VStack(spacing: 12) {
+                    VStack(spacing: 8) {
+                        if offersQuickActions {
+                            HStack {
+                                Spacer()
+                                QuickActionsToggleButton(isExpanded: quickActionsExpanded(for: shift))
+                            }
+                            .padding(.horizontal, cardHorizontalPadding)
+                        }
+
                         shiftCard(for: shift)
 
-                        if showsQuickActions {
-                            QuickActionsView(shift: shift, feature: .schedule)
+                        if offersQuickActions && shiftsShowingQuickActions.contains(shift.eventIdentifier) {
+                            QuickActionsView(shift: shift, feature: .schedule, showsTitle: false)
                                 .padding(.horizontal, cardHorizontalPadding)
+                                .onGeometryChange(for: CGFloat.self) { proxy in
+                                    proxy.frame(in: .global).maxY
+                                } action: { bottom in
+                                    revealQuickActions(for: shift, actionsBottom: bottom)
+                                }
                         }
                     }
                 }
@@ -456,11 +500,64 @@ struct ScheduleView: View {
         }
     }
 
-    /// Quick actions sit under the selected date's shifts, like the Today tab.
-    /// Hidden while bulk-selecting or when a date range filter lists many days.
-    private var showsQuickActions: Bool {
+    /// Each of the selected date's cards gets an Actions button, like the Today tab.
+    /// Not offered while bulk-selecting or when a date range filter lists many days.
+    private var offersQuickActions: Bool {
         !store.state.schedule.isInSelectionMode
             && store.state.schedule.filterDateRangeStart == nil
+    }
+
+    private func quickActionsExpanded(for shift: ScheduledShift) -> Binding<Bool> {
+        Binding(
+            get: { shiftsShowingQuickActions.contains(shift.eventIdentifier) },
+            set: { isExpanded in
+                let id = shift.eventIdentifier
+                if isExpanded {
+                    offsetsBeforeReveal[id] = scrollOffset
+                    shiftAwaitingReveal = id
+                    shiftsShowingQuickActions.insert(id)
+                } else {
+                    shiftAwaitingReveal = nil
+                    shiftsShowingQuickActions.remove(id)
+                    if let previous = offsetsBeforeReveal.removeValue(forKey: id) {
+                        restoreScroll(to: previous)
+                    }
+                }
+            }
+        )
+    }
+
+    /// Slides the list up just far enough to show newly opened actions above the
+    /// tab bar and the assistant button.
+    private func revealQuickActions(for shift: ScheduledShift, actionsBottom: CGFloat) {
+        guard shiftAwaitingReveal == shift.eventIdentifier else { return }
+        shiftAwaitingReveal = nil
+        scroll(to: QuickActionsScroll.revealOffset(
+            current: scrollOffset,
+            actionsBottom: actionsBottom,
+            visibleBottom: safeAreaBottom - AssistantButtonModifier.clearance
+        ))
+    }
+
+    private func restoreScroll(to previous: CGFloat) {
+        scroll(to: QuickActionsScroll.restoreOffset(current: scrollOffset, beforeReveal: previous))
+    }
+
+    private func hideAllQuickActions() {
+        let earliest = offsetsBeforeReveal.values.min()
+        shiftsShowingQuickActions = []
+        offsetsBeforeReveal = [:]
+        shiftAwaitingReveal = nil
+        if let earliest {
+            restoreScroll(to: earliest)
+        }
+    }
+
+    private func scroll(to offset: CGFloat?) {
+        guard let offset else { return }
+        withAnimation(reduceMotion ? nil : .spring(response: 0.35)) {
+            scrollPosition.scrollTo(y: offset)
+        }
     }
 
         private func resetListAnimation() {

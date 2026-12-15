@@ -346,6 +346,67 @@ struct EditNotesSheetView: View {
     }
 }
 
+// MARK: - Quick Actions Toggle Button
+
+/// The "Actions" pill above a shift card on the Today and Schedule tabs.
+/// Shows or hides that card's Quick Actions, the same way the Notes row on a shift card does.
+struct QuickActionsToggleButton: View {
+    @Binding var isExpanded: Bool
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+
+    /// Blue pulled toward the text color, so the label stays readable on the
+    /// tinted fill in both light and dark mode.
+    private var openColor: Color {
+        Color.blue.mix(with: .primary, by: 0.25)
+    }
+
+    var body: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            if reduceMotion {
+                isExpanded.toggle()
+            } else {
+                withAnimation(.spring(response: 0.3)) {
+                    isExpanded.toggle()
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "bolt.fill")
+                    .font(.caption)
+
+                Text("Actions")
+                    .font(.footnote)
+                    .fontWeight(.semibold)
+
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.bold))
+                    .rotationEffect(.degrees(isExpanded ? 180 : 0))
+            }
+            .foregroundStyle(isExpanded ? openColor : Color.primary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background {
+                Capsule()
+                    .fill(Color(.tertiarySystemBackground))
+                    .shadow(color: .black.opacity(0.1), radius: 4, x: 0, y: 2)
+                Capsule()
+                    .fill(Color.blue.opacity(isExpanded ? 0.1 : 0))
+                Capsule()
+                    .strokeBorder(isExpanded ? Color.blue : Color(.systemGray4), lineWidth: 1)
+            }
+            // Grow the tap target to about 44pt without making the header taller.
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+            .padding(.vertical, -6)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Quick actions")
+        .accessibilityValue(isExpanded ? "Shown" : "Hidden")
+        .accessibilityHint(isExpanded ? "Hides switch, delete, notes and sick" : "Shows switch, delete, notes and sick")
+    }
+}
+
 #Preview {
     let testShift = ScheduledShift(
         id: UUID(),

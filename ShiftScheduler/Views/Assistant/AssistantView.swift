@@ -356,6 +356,10 @@ struct AssistantUnavailableView: View {
 struct AssistantButtonModifier: ViewModifier {
     @Environment(\.reduxStore) var store
 
+    /// Height above the bottom safe area that content needs to stay clear of the
+    /// floating button: its padding, the glass button itself and a small gap.
+    static let clearance: CGFloat = 92
+
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottomTrailing) {
             let assistant = store.state.assistant

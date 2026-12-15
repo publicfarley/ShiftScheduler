@@ -370,56 +370,6 @@ private struct TomorrowShiftSection: View {
     }
 }
 
-// MARK: - Quick Actions Toggle Button
-
-/// The "Actions" pill in the Today and Tomorrow card headers.
-/// Shows or hides that card's Quick Actions, the same way the Notes row on a shift card does.
-private struct QuickActionsToggleButton: View {
-    @Binding var isExpanded: Bool
-    @Environment(\.accessibilityReduceMotion) var reduceMotion
-
-    var body: some View {
-        Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            if reduceMotion {
-                isExpanded.toggle()
-            } else {
-                withAnimation(.spring(response: 0.3)) {
-                    isExpanded.toggle()
-                }
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "bolt.fill")
-                    .font(.caption)
-
-                Text("Actions")
-                    .font(.footnote)
-                    .fontWeight(.semibold)
-
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.bold))
-                    .rotationEffect(.degrees(isExpanded ? 180 : 0))
-            }
-            .foregroundColor(isExpanded ? .white : .purple)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(
-                Capsule()
-                    .fill(isExpanded ? Color.purple : Color.purple.opacity(0.1))
-            )
-            // Grow the tap target to about 44pt without making the header taller.
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
-            .padding(.vertical, -6)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Quick actions")
-        .accessibilityValue(isExpanded ? "Shown" : "Hidden")
-        .accessibilityHint(isExpanded ? "Hides switch, delete, notes and sick" : "Shows switch, delete, notes and sick")
-    }
-}
-
 // MARK: - Week Summary Section
 
 private struct WeekSummarySection: View {
