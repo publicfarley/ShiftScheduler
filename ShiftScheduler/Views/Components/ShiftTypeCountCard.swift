@@ -5,7 +5,6 @@ struct ShiftTypeCountCard: View {
     let count: Int
     let scheduledShifts: [ScheduledShift]
 
-    @State private var isPressed = false
 
     private var cardColor: Color {
         ShiftColorPalette.colorForShift(shiftType)
@@ -145,18 +144,18 @@ struct ShiftTypeCountCard: View {
                     y: 4
                 )
         )
-        .scaleEffect(isPressed ? 0.95 : 1.0)
-        .animation(
-            .spring(response: 0.3, dampingFraction: 0.7),
-            value: isPressed
-        )
-        .onLongPressGesture(minimumDuration: 0.01, pressing: { pressing in
-            isPressed = pressing
-        }, perform: {})
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(shiftType.title), \(count) \(count == 1 ? "shift" : "shifts") scheduled")
-        .accessibilityHint("Double tap to view these shifts in the schedule")
-        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Shrinks a card slightly while it is pressed. Use as the style of the Button
+/// wrapping the card: a press gesture on the card itself would swallow the tap.
+struct PressableCardButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.95 : 1.0)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
 
@@ -179,13 +178,14 @@ struct ShiftTypeCountCard: View {
 
     let calendar = Calendar.current
     let today = calendar.startOfDay(for: Date())
-    let shifts = [
-        ScheduledShift(id: UUID(), eventIdentifier: UUID().uuidString, shiftType: shiftType, date: today),
-        ScheduledShift(id: UUID(), eventIdentifier: UUID().uuidString, shiftType: shiftType, date: calendar.date(byAdding: .day, value: 1, to: today)!),
-        ScheduledShift(id: UUID(), eventIdentifier: UUID().uuidString, shiftType: shiftType, date: calendar.date(byAdding: .day, value: 2, to: today)!),
-        ScheduledShift(id: UUID(), eventIdentifier: UUID().uuidString, shiftType: shiftType, date: calendar.date(byAdding: .day, value: 5, to: today)!),
-        ScheduledShift(id: UUID(), eventIdentifier: UUID().uuidString, shiftType: shiftType, date: calendar.date(byAdding: .day, value: 6, to: today)!)
-    ]
+    let shifts = [0, 1, 2, 5, 6].map { offset in
+        ScheduledShift(
+            id: UUID(),
+            eventIdentifier: UUID().uuidString,
+            shiftType: shiftType,
+            date: calendar.date(byAdding: .day, value: offset, to: today) ?? today
+        )
+    }
 
     ShiftTypeCountCard(
         shiftType: shiftType,

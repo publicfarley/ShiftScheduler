@@ -483,7 +483,7 @@ private struct WeekSummarySection: View {
                                     scheduledShifts: weekShifts
                                 )
                             }
-                            .buttonStyle(PlainButtonStyle())
+                            .buttonStyle(PressableCardButtonStyle())
                             .accessibilityHint(typeCount.count == 1 ? "Shows this shift's details" : "Choose a shift to see its details")
                             .offset(x: cardOffsets[index] ?? 200)
                             .opacity(cardOpacities[index] ?? 0)
