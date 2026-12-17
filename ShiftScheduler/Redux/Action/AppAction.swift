@@ -421,6 +421,16 @@ enum ScheduleAction: Equatable {
     /// Handle update notes result
     case shiftNotesUpdated(Result<Void, Error>)
 
+    // MARK: - Project Shift Times
+
+    /// Change the start and end time of a variable-time ("Project") shift.
+    /// Recorded in the change log and undo stack. An end earlier than the start
+    /// ends the shift the next day.
+    case updateShiftTimes(ScheduledShift, start: HourMinuteTime, end: HourMinuteTime)
+
+    /// Handle update times result, with the change log entry pushed onto the undo stack
+    case shiftTimesUpdated(Result<ChangeLogEntry, Error>)
+
     // MARK: - Filter Actions
 
     /// Show/hide filter sheet
@@ -553,6 +563,11 @@ enum ScheduleAction: Equatable {
             return lhsShift.id == rhsShift.id && lhsNotes == rhsNotes
         case (.shiftNotesUpdated(.success), .shiftNotesUpdated(.success)),
              (.shiftNotesUpdated(.failure), .shiftNotesUpdated(.failure)):
+            return true
+        case let (.updateShiftTimes(lhsShift, lhsStart, lhsEnd), .updateShiftTimes(rhsShift, rhsStart, rhsEnd)):
+            return lhsShift.id == rhsShift.id && lhsStart == rhsStart && lhsEnd == rhsEnd
+        case (.shiftTimesUpdated(.success), .shiftTimesUpdated(.success)),
+             (.shiftTimesUpdated(.failure), .shiftTimesUpdated(.failure)):
             return true
         case let (.authorizationChecked(lhs), .authorizationChecked(rhs)):
             return lhs == rhs

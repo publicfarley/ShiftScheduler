@@ -4,13 +4,6 @@ import Foundation
 // and would change. Plain data, so --dry-run can show them and the real command
 // can apply them.
 
-/// A single calendar change, worked out before it is made.
-enum CalendarMutation: Sendable {
-    case create(date: Date, shiftType: ShiftType)
-    case update(shift: ScheduledShift, to: ShiftType)
-    case delete(shift: ScheduledShift)
-}
-
 /// One undo or redo step: the change log entry and the calendar change that
 /// carries it out.
 struct HistoryStepPlan: Sendable {

@@ -287,6 +287,10 @@ struct ShiftImportView: View {
             Text("Conflict (would be \(shiftType.title))")
                 .font(.subheadline)
                 .foregroundColor(.red)
+        case .needsTimes(let shiftType):
+            Text("Not imported: add \(shiftType.title) from Schedule to pick its times")
+                .font(.subheadline)
+                .foregroundColor(.orange)
         }
     }
 

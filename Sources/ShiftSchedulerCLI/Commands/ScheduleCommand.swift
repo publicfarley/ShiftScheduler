@@ -85,6 +85,10 @@ struct ScheduleCommand: AsyncParsableCommand {
                   shift-scheduler schedule add --date tomorrow --type "Day Shift"
                   shift-scheduler schedule add --date 2026-07-15 --type D --notes "Covering for Sam"
                   shift-scheduler schedule add --date tomorrow --type D --dry-run
+                  shift-scheduler schedule add --date friday --type Project --start 09:30 --end 14:00 --notes "Alpha"
+
+                A shift type with times set per shift (such as Project) needs
+                --start and --end. An end earlier than the start ends the next day.
                 """
         )
 
@@ -97,6 +101,12 @@ struct ScheduleCommand: AsyncParsableCommand {
         @Option(help: "Optional notes to attach to the shift.")
         var notes: String?
 
+        @Option(help: "Start time (24-hour HH:MM). Only for a shift type with times set per shift.")
+        var start: String?
+
+        @Option(help: "End time (24-hour HH:MM). Only for a shift type with times set per shift.")
+        var end: String?
+
         @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
@@ -104,7 +114,13 @@ struct ScheduleCommand: AsyncParsableCommand {
             try await CLIRuntime.run(json: options.json) {
                 let controller = options.makeController()
                 let shiftDate = try DateParsing.parseDate(date)
-                let plan = try await controller.planAddShift(date: shiftDate, typeReference: type, notes: notes)
+                let plan = try await controller.planAddShift(
+                    date: shiftDate,
+                    typeReference: type,
+                    notes: notes,
+                    start: try start.map(DateParsing.parseTime),
+                    end: try end.map(DateParsing.parseTime)
+                )
                 if preview.dryRun {
                     try DryRunPreview.addShift(date: plan.date, type: plan.shiftType, notes: plan.notes).print(json: options.json)
                     return
@@ -126,15 +142,19 @@ struct ScheduleCommand: AsyncParsableCommand {
     struct Edit: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "edit",
-            abstract: "Edit a scheduled shift's notes.",
+            abstract: "Edit a scheduled shift's notes, or a Project shift's times.",
             discussion: """
-                Replaces the shift's notes. Pass an empty string to clear them.
-                To change the shift type, use 'schedule switch'.
+                --notes replaces the shift's notes. Pass an empty string to clear them.
+                --start and --end change the times of a shift whose type has times
+                set per shift (such as Project); the change is recorded in the
+                change log and can be undone. To change the shift type, use
+                'schedule switch'.
 
                 EXAMPLES:
                   shift-scheduler schedule edit --event-id <ID> --notes "Trade with Alex"
                   shift-scheduler schedule edit --event-id <ID> --notes ""
                   shift-scheduler schedule edit --event-id <ID> --notes "Trade with Alex" --dry-run
+                  shift-scheduler schedule edit --event-id <ID> --start 10:00 --end 15:30
                 """
         )
 
@@ -142,24 +162,62 @@ struct ScheduleCommand: AsyncParsableCommand {
         var eventId: String
 
         @Option(help: "New notes for the shift (replaces existing notes; empty string clears).")
-        var notes: String
+        var notes: String?
+
+        @Option(help: "New start time (24-hour HH:MM). Only for a shift type with times set per shift.")
+        var start: String?
+
+        @Option(help: "New end time (24-hour HH:MM). Only for a shift type with times set per shift.")
+        var end: String?
 
         @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
+        func validate() throws {
+            if (start == nil) != (end == nil) {
+                throw ValidationError("Provide both --start and --end to change times.")
+            }
+            if notes == nil && start == nil {
+                throw ValidationError("Nothing to change. Provide --notes, or --start and --end.")
+            }
+            if notes != nil && start != nil {
+                throw ValidationError("Change notes and times in separate commands.")
+            }
+        }
+
         func run() async throws {
             try await CLIRuntime.run(json: options.json) {
                 let controller = options.makeController()
-                let plan = try await controller.planUpdateShiftNotes(eventIdentifier: eventId, notes: notes)
+                if let start, let end {
+                    let plan = try await controller.planUpdateShiftTimes(
+                        eventIdentifier: eventId,
+                        start: try DateParsing.parseTime(start),
+                        end: try DateParsing.parseTime(end)
+                    )
+                    if preview.dryRun {
+                        try DryRunPreview.editTimes(plan).print(json: options.json)
+                        return
+                    }
+                    try await controller.updateShiftTimes(plan)
+                    if options.json {
+                        let updated = try await controller.findShift(eventIdentifier: eventId)
+                        try OutputFormatter.printJSON(ShiftDTO(updated))
+                    } else {
+                        print("Updated times to \(plan.retimedType?.timeRangeString ?? "\(start)-\(end)").")
+                    }
+                    return
+                }
+                let newNotes = notes ?? ""
+                let plan = try await controller.planUpdateShiftNotes(eventIdentifier: eventId, notes: newNotes)
                 if preview.dryRun {
                     try DryRunPreview.editNotes(shift: plan.shift, notes: plan.notes).print(json: options.json)
                     return
                 }
                 try await controller.updateShiftNotes(plan)
                 if options.json {
-                    try OutputFormatter.printJSON(["eventId": eventId, "notes": notes])
+                    try OutputFormatter.printJSON(["eventId": eventId, "notes": newNotes])
                 } else {
-                    print(notes.isEmpty ? "Cleared notes." : "Updated notes.")
+                    print(newNotes.isEmpty ? "Cleared notes." : "Updated notes.")
                 }
             }
         }
@@ -232,6 +290,10 @@ struct ScheduleCommand: AsyncParsableCommand {
                   shift-scheduler schedule switch --event-id <ID> --to "Night Shift"
                   shift-scheduler schedule switch --event-id <ID> --to N --reason "Traded with Alex"
                   shift-scheduler schedule switch --event-id <ID> --to N --dry-run
+                  shift-scheduler schedule switch --event-id <ID> --to Project --start 08:00 --end 12:00
+
+                Switching to a shift type with times set per shift (such as
+                Project) needs --start and --end.
                 """
         )
 
@@ -244,6 +306,12 @@ struct ScheduleCommand: AsyncParsableCommand {
         @Option(help: "Optional reason recorded in the change log.")
         var reason: String?
 
+        @Option(help: "Start time (24-hour HH:MM). Only when switching to a shift type with times set per shift.")
+        var start: String?
+
+        @Option(help: "End time (24-hour HH:MM). Only when switching to a shift type with times set per shift.")
+        var end: String?
+
         @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
@@ -253,7 +321,9 @@ struct ScheduleCommand: AsyncParsableCommand {
                 let plan = try await controller.planSwitchShift(
                     eventIdentifier: eventId,
                     toTypeReference: to,
-                    reason: reason
+                    reason: reason,
+                    start: try start.map(DateParsing.parseTime),
+                    end: try end.map(DateParsing.parseTime)
                 )
                 if preview.dryRun {
                     try DryRunPreview.switchShift(shift: plan.shift, to: plan.newType, reason: plan.reason).print(json: options.json)

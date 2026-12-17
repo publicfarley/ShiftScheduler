@@ -383,9 +383,10 @@ func scheduleMiddleware(
             var undoStack = state.schedule.undoStack
             var redoStack = state.schedule.redoStack
 
-            // Pop from undo stack and push to redo stack
-            if !undoStack.isEmpty {
-                let operation = undoStack.removeLast()
+            // Reverse the calendar change, then move the entry to the redo stack
+            if let operation = undoStack.last {
+                try await applyHistoryStep(operation, direction: .undo, services: services)
+                undoStack.removeLast()
                 redoStack.append(operation)
 
                 // Persist the updated stacks
@@ -397,6 +398,7 @@ func scheduleMiddleware(
 
             // Reload shifts to refresh UI
             await dispatch(.schedule(.loadShiftsAroundMonth(state.schedule.displayedMonth, monthOffset: 6)))
+            await dispatch(.today(.loadShifts))
             await dispatch(.schedule(.undoCompleted(.success(()))))
         } catch {
             // logger.error("Failed to undo: \(error.localizedDescription)")
@@ -409,9 +411,10 @@ func scheduleMiddleware(
             var undoStack = state.schedule.undoStack
             var redoStack = state.schedule.redoStack
 
-            // Pop from redo stack and push to undo stack
-            if !redoStack.isEmpty {
-                let operation = redoStack.removeLast()
+            // Re-apply the calendar change, then move the entry back to the undo stack
+            if let operation = redoStack.last {
+                try await applyHistoryStep(operation, direction: .redo, services: services)
+                redoStack.removeLast()
                 undoStack.append(operation)
 
                 // Persist the updated stacks
@@ -423,6 +426,7 @@ func scheduleMiddleware(
 
             // Reload shifts to refresh UI
             await dispatch(.schedule(.loadShiftsAroundMonth(state.schedule.displayedMonth, monthOffset: 6)))
+            await dispatch(.today(.loadShifts))
             await dispatch(.schedule(.redoCompleted(.success(()))))
         } catch {
             // logger.error("Failed to redo: \(error.localizedDescription)")
@@ -922,5 +926,70 @@ func scheduleMiddleware(
     case .shiftNotesUpdated:
         // Handled by reducer (state update)
         break
+
+    // MARK: - Project Shift Times
+
+    case .updateShiftTimes(let shift, let start, let end):
+        logger.debug("Updating times for shift: \(shift.eventIdentifier)")
+        do {
+            guard let shiftType = shift.shiftType else { throw ScheduleError.shiftNotFound }
+
+            try await services.calendarService.updateShiftTimes(
+                eventIdentifier: shift.eventIdentifier,
+                from: start,
+                to: end
+            )
+
+            // Both snapshots are the same shift type, with the old and the new times
+            let entry = ChangeLogEntry(
+                id: UUID(),
+                timestamp: Date(),
+                userId: state.userProfile.userId,
+                userDisplayName: state.userProfile.displayName,
+                changeType: .timesChanged,
+                scheduledShiftDate: shift.date,
+                oldShiftSnapshot: ShiftSnapshot(from: shiftType),
+                newShiftSnapshot: ShiftSnapshot(from: shiftType.withTimes(from: start, to: end)),
+                reason: shift.notes
+            )
+            try await services.persistenceService.addChangeLogEntry(entry)
+
+            var undoStack = state.schedule.undoStack
+            undoStack.append(entry)
+            try await services.persistenceService.saveUndoRedoStacks(
+                undo: undoStack,
+                redo: [] // Clear redo stack on new operation
+            )
+
+            await dispatch(.schedule(.shiftTimesUpdated(.success(entry))))
+
+            // Refresh everything that shows this shift's times
+            await dispatch(.schedule(.loadShiftsAroundMonth(state.schedule.displayedMonth, monthOffset: 6)))
+            await dispatch(.today(.loadShifts))
+            await dispatch(.changeLog(.loadChangeLogEntries))
+        } catch {
+            logger.error("Failed to update shift times: \(error.localizedDescription)")
+            await dispatch(.schedule(.shiftTimesUpdated(.failure(error))))
+        }
+
+    case .shiftTimesUpdated:
+        // Handled by reducer (state update)
+        break
+    }
+}
+
+/// Carries out the calendar change that undoes or redoes a change log entry.
+private func applyHistoryStep(
+    _ entry: ChangeLogEntry,
+    direction: ShiftHistory.Direction,
+    services: ServiceContainer
+) async throws {
+    let shiftTypes = try await services.persistenceService.loadShiftTypes()
+    let plan = try await services.calendarService.historyMutation(for: entry, direction: direction, shiftTypes: shiftTypes)
+    switch plan {
+    case .success(let mutation):
+        try await services.calendarService.apply(mutation)
+    case .failure(let error):
+        throw ScheduleError.unknown(error.message)
     }
 }

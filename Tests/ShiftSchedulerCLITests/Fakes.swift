@@ -50,6 +50,9 @@ actor FakeCalendar: CalendarServiceProtocol {
         writes.append("updateEventsWithShiftType")
         return 0
     }
+    func updateShiftTimes(eventIdentifier: String, from start: HourMinuteTime, to end: HourMinuteTime) async throws {
+        writes.append("updateShiftTimes \(eventIdentifier)")
+    }
     func updateShiftNotes(eventIdentifier: String, notes: String) async throws {
         writes.append("updateShiftNotes \(eventIdentifier)")
     }
@@ -163,7 +166,16 @@ enum Fixture {
         location: hospital
     )
 
-    static func shift(_ id: String, _ type: ShiftType, on date: Date, notes: String? = nil) -> ScheduledShift {
+    /// A Project-style type: times are picked for each scheduled shift.
+    static let project = ShiftType(
+        symbol: "P",
+        duration: .variable,
+        title: "Project",
+        description: "",
+        location: hospital
+    )
+
+        static func shift(_ id: String, _ type: ShiftType, on date: Date, notes: String? = nil) -> ScheduledShift {
         ScheduledShift(eventIdentifier: id, shiftType: type, date: date, notes: notes)
     }
 

@@ -23,6 +23,9 @@ struct ShiftTypeDTO: Codable {
     let title: String
     let description: String
     let allDay: Bool
+    /// True for a Project-style type whose times are picked per shift. On a
+    /// scheduled shift of such a type, startTime/endTime are that shift's own times.
+    let timesSetPerShift: Bool
     let startTime: String?
     let endTime: String?
     let location: LocationDTO
@@ -33,6 +36,7 @@ struct ShiftTypeDTO: Codable {
         title = type.title
         description = type.shiftDescription
         allDay = type.isAllDay
+        timesSetPerShift = type.hasVariableTimes
         startTime = type.duration.startTime.map(OutputFormatter.hhmm)
         endTime = type.duration.endTime.map(OutputFormatter.hhmm)
         location = LocationDTO(type.location)

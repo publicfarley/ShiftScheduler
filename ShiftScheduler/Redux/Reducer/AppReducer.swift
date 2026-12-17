@@ -752,6 +752,22 @@ func scheduleReducer(state: ScheduleState, action: ScheduleAction) -> ScheduleSt
     case .shiftNotesUpdated(.failure(let error)):
         state.isLoading = false
         state.currentError = error as? ScheduleError ?? .unknown(error.localizedDescription)
+
+    // MARK: - Project Shift Times
+
+    case .updateShiftTimes:
+        state.isLoading = true
+
+    case .shiftTimesUpdated(.success(let entry)):
+        state.isLoading = false
+        state.successMessage = "Shift times updated"
+        state.showSuccessToast = true
+        state.undoStack.append(entry)
+        state.redoStack.removeAll()
+
+    case .shiftTimesUpdated(.failure(let error)):
+        state.isLoading = false
+        state.currentError = error as? ScheduleError ?? .unknown(error.localizedDescription)
     }
 
     return state

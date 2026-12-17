@@ -160,6 +160,9 @@ final class ShiftSwitchService: ShiftSwitchServiceProtocol {
             // For created operations, delete the shift
             try await calendarService.deleteShiftEvent(eventIdentifier: operation.id.uuidString)
 
+        case .timesChanged:
+            throw ShiftSwitchServiceError.undoFailed("Time changes are undone through the schedule's undo")
+
         case .markedAsSick, .unmarkedAsSick:
             // Sick day marking doesn't need undo through shift switch service
             // The calendar service handles marking/unmarking directly
@@ -238,6 +241,9 @@ final class ShiftSwitchService: ShiftSwitchServiceProtocol {
                 shiftType: shiftType,
                 notes: operation.reason
             )
+
+        case .timesChanged:
+            throw ShiftSwitchServiceError.redoFailed("Time changes are redone through the schedule's redo")
 
         case .markedAsSick, .unmarkedAsSick:
             // Sick day marking doesn't need redo through shift switch service

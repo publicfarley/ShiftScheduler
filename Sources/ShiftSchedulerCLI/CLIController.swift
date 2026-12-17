@@ -166,10 +166,46 @@ final class CLIController {
         let notes: String
     }
 
-    func planAddShift(date: Date, typeReference: String, notes: String?) async throws -> AddShiftPlan {
+    struct EditTimesPlan: Sendable {
+        /// The shift as it is now.
+        let shift: ScheduledShift
+        let start: HourMinuteTime
+        let end: HourMinuteTime
+
+        /// The shift's type with the new times.
+        var retimedType: ShiftType? {
+            shift.shiftType?.withTimes(from: start, to: end)
+        }
+    }
+
+    func planAddShift(
+        date: Date,
+        typeReference: String,
+        notes: String?,
+        start: HourMinuteTime? = nil,
+        end: HourMinuteTime? = nil
+    ) async throws -> AddShiftPlan {
         try await requireCalendarAuthorization()
-        let type = try await resolveShiftType(typeReference)
+        let type = try Self.applyTimes(start: start, end: end, to: try await resolveShiftType(typeReference))
         return AddShiftPlan(date: date, shiftType: type, notes: notes)
+    }
+
+    /// A Project-style type (times set per shift) needs --start and --end;
+    /// any other type takes its times from the type and refuses them.
+    static func applyTimes(start: HourMinuteTime?, end: HourMinuteTime?, to type: ShiftType) throws -> ShiftType {
+        guard type.hasVariableTimes else {
+            if start != nil || end != nil {
+                throw CLIError.invalidOperation("'\(type.title)' has fixed times; --start and --end are only for shift types with times set per shift")
+            }
+            return type
+        }
+        guard let start, let end else {
+            throw CLIError.invalidOperation("'\(type.title)' has times set per shift: pass both --start and --end")
+        }
+        guard start != end else {
+            throw CLIError.invalidOperation("--start and --end cannot be the same time")
+        }
+        return type.withTimes(from: start, to: end)
     }
 
     func addShift(_ plan: AddShiftPlan) async throws -> ScheduledShift {
@@ -199,10 +235,12 @@ final class CLIController {
     func planSwitchShift(
         eventIdentifier: String,
         toTypeReference: String,
-        reason: String?
+        reason: String?,
+        start: HourMinuteTime? = nil,
+        end: HourMinuteTime? = nil
     ) async throws -> SwitchShiftPlan {
         let shift = try await findShift(eventIdentifier: eventIdentifier)
-        let newType = try await resolveShiftType(toTypeReference)
+        let newType = try Self.applyTimes(start: start, end: end, to: try await resolveShiftType(toTypeReference))
         if shift.shiftType?.id == newType.id {
             throw CLIError.invalidOperation("Shift is already of type '\(newType.title)'")
         }
@@ -229,6 +267,31 @@ final class CLIController {
         try await calendar.updateShiftNotes(eventIdentifier: plan.shift.eventIdentifier, notes: plan.notes)
     }
 
+    func planUpdateShiftTimes(eventIdentifier: String, start: HourMinuteTime, end: HourMinuteTime) async throws -> EditTimesPlan {
+        let shift = try await findShift(eventIdentifier: eventIdentifier)
+        guard shift.canEditTimes else {
+            let title = shift.shiftType?.title ?? "This shift"
+            throw CLIError.invalidOperation("'\(title)' has fixed times; only shifts whose type has times set per shift can change them")
+        }
+        guard start != end else {
+            throw CLIError.invalidOperation("--start and --end cannot be the same time")
+        }
+        return EditTimesPlan(shift: shift, start: start, end: end)
+    }
+
+    /// Changes a Project shift's times and records it in the change log and undo stack.
+    func updateShiftTimes(_ plan: EditTimesPlan) async throws {
+        try await calendar.updateShiftTimes(eventIdentifier: plan.shift.eventIdentifier, from: plan.start, to: plan.end)
+        let entry = try await makeEntry(
+            type: .timesChanged,
+            date: plan.shift.date,
+            old: plan.shift.shiftType.map(snapshot),
+            new: plan.retimedType.map(snapshot),
+            reason: plan.shift.notes
+        )
+        try await record(entry)
+    }
+
     // MARK: - Undo / Redo
     //
     // Implemented against change-log snapshots. The affected calendar event is
@@ -239,14 +302,14 @@ final class CLIController {
         let (undoStack, _) = try await persistence.loadUndoRedoStacks()
         guard let entry = undoStack.last else { throw CLIError.nothingToUndo }
         try await requireCalendarAuthorization()
-        return HistoryStepPlan(direction: .undo, entry: entry, mutation: try await revertMutation(for: entry))
+        return HistoryStepPlan(direction: .undo, entry: entry, mutation: try await historyMutation(for: entry, direction: .undo))
     }
 
     func planRedo() async throws -> HistoryStepPlan {
         let (_, redoStack) = try await persistence.loadUndoRedoStacks()
         guard let entry = redoStack.last else { throw CLIError.nothingToRedo }
         try await requireCalendarAuthorization()
-        return HistoryStepPlan(direction: .redo, entry: entry, mutation: try await applyMutation(for: entry))
+        return HistoryStepPlan(direction: .redo, entry: entry, mutation: try await historyMutation(for: entry, direction: .redo))
     }
 
     /// Makes the calendar change and moves the entry to the other stack.
@@ -256,7 +319,7 @@ final class CLIController {
         guard source.last?.id == plan.entry.id else {
             throw CLIError.invalidOperation("The undo history changed while the command ran; nothing was changed")
         }
-        try await perform(plan.mutation)
+        try await calendar.apply(plan.mutation)
         switch plan.direction {
         case .undo:
             undoStack.removeLast()
@@ -269,62 +332,19 @@ final class CLIController {
         return plan.entry
     }
 
-    private func perform(_ mutation: CalendarMutation) async throws {
-        switch mutation {
-        case .create(let date, let type):
-            _ = try await calendar.createShiftEvent(date: date, shiftType: type, notes: nil)
-        case .update(let shift, let type):
-            try await calendar.updateShiftEvent(eventIdentifier: shift.eventIdentifier, newShiftType: type, date: shift.date)
-        case .delete(let shift):
-            try await calendar.deleteShiftEvent(eventIdentifier: shift.eventIdentifier)
-        }
-    }
-
-    /// The calendar change that reverses a change log entry (undo).
-    private func revertMutation(for entry: ChangeLogEntry) async throws -> CalendarMutation {
-        switch entry.changeType {
-        case .switched:
-            guard let old = entry.oldShiftSnapshot, let new = entry.newShiftSnapshot else {
-                throw CLIError.cannotRevert("Change entry is missing shift snapshots")
-            }
-            let shift = try await findShift(on: entry.scheduledShiftDate, typeId: new.shiftTypeId)
-            return .update(shift: shift, to: try await shiftType(from: old))
-        case .created:
-            guard let new = entry.newShiftSnapshot else {
-                throw CLIError.cannotRevert("Change entry is missing shift snapshot")
-            }
-            return .delete(shift: try await findShift(on: entry.scheduledShiftDate, typeId: new.shiftTypeId))
-        case .deleted:
-            guard let old = entry.oldShiftSnapshot else {
-                throw CLIError.cannotRevert("Change entry is missing shift snapshot")
-            }
-            return .create(date: entry.scheduledShiftDate, shiftType: try await shiftType(from: old))
-        default:
-            throw CLIError.cannotRevert("Cannot undo a '\(entry.changeType.rawValue)' operation")
-        }
-    }
-
-    /// The calendar change that re-applies a change log entry (redo).
-    private func applyMutation(for entry: ChangeLogEntry) async throws -> CalendarMutation {
-        switch entry.changeType {
-        case .switched:
-            guard let old = entry.oldShiftSnapshot, let new = entry.newShiftSnapshot else {
-                throw CLIError.cannotRevert("Change entry is missing shift snapshots")
-            }
-            let shift = try await findShift(on: entry.scheduledShiftDate, typeId: old.shiftTypeId)
-            return .update(shift: shift, to: try await shiftType(from: new))
-        case .created:
-            guard let new = entry.newShiftSnapshot else {
-                throw CLIError.cannotRevert("Change entry is missing shift snapshot")
-            }
-            return .create(date: entry.scheduledShiftDate, shiftType: try await shiftType(from: new))
-        case .deleted:
-            guard let old = entry.oldShiftSnapshot else {
-                throw CLIError.cannotRevert("Change entry is missing shift snapshot")
-            }
-            return .delete(shift: try await findShift(on: entry.scheduledShiftDate, typeId: old.shiftTypeId))
-        default:
-            throw CLIError.cannotRevert("Cannot redo a '\(entry.changeType.rawValue)' operation")
+    /// The calendar change that undoes or redoes a change log entry.
+    private func historyMutation(for entry: ChangeLogEntry, direction: HistoryStepPlan.Direction) async throws -> CalendarMutation {
+        let types = try await persistence.loadShiftTypes()
+        let plan = try await calendar.historyMutation(
+            for: entry,
+            direction: direction == .undo ? .undo : .redo,
+            shiftTypes: types
+        )
+        switch plan {
+        case .success(let mutation):
+            return mutation
+        case .failure(let error):
+            throw CLIError.cannotRevert(error.message)
         }
     }
 
@@ -445,34 +465,4 @@ final class CLIController {
         try await persistence.saveUndoRedoStacks(undo: undoStack, redo: [])
     }
 
-    /// Resolves the current ShiftType for a snapshot, falling back to
-    /// reconstructing it from the snapshot when the type no longer exists.
-    private func shiftType(from snapshot: ShiftSnapshot) async throws -> ShiftType {
-        let types = try await persistence.loadShiftTypes()
-        if let match = types.first(where: { $0.id == snapshot.shiftTypeId }) {
-            return match
-        }
-        return ShiftType(
-            id: snapshot.shiftTypeId,
-            symbol: snapshot.symbol,
-            duration: snapshot.duration,
-            title: snapshot.title,
-            description: snapshot.shiftDescription,
-            location: Location(
-                name: snapshot.locationName ?? "Unknown Location",
-                address: snapshot.locationAddress ?? ""
-            )
-        )
-    }
-
-    private func findShift(on date: Date, typeId: UUID) async throws -> ScheduledShift {
-        let cal = Calendar.current
-        let start = cal.date(byAdding: .day, value: -1, to: date) ?? date
-        let end = cal.date(byAdding: .day, value: 2, to: date) ?? date
-        let shifts = try await calendar.loadShifts(from: start, to: end)
-        guard let match = shifts.first(where: { cal.isDate($0.date, inSameDayAs: date) && $0.shiftType?.id == typeId }) else {
-            throw CLIError.cannotRevert("No shift of the expected type found on \(OutputFormatter.dayString(date))")
-        }
-        return match
-    }
 }

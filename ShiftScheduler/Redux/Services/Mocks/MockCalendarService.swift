@@ -416,6 +416,44 @@ final class MockCalendarService: CalendarServiceProtocol {
         )
     }
 
+    private(set) var updateShiftTimesCallCount = 0
+    private(set) var lastUpdateShiftTimesData: (eventIdentifier: String, start: HourMinuteTime, end: HourMinuteTime)?
+
+    func updateShiftTimes(eventIdentifier: String, from start: HourMinuteTime, to end: HourMinuteTime) async throws {
+        updateShiftTimesCallCount += 1
+        lastUpdateShiftTimesData = (eventIdentifier, start, end)
+        if shouldThrowError, let error = throwError {
+            throw error
+        }
+
+        guard mockIsAuthorized else {
+            throw CalendarServiceError.notAuthorized
+        }
+
+        guard let index = mockShifts.firstIndex(where: { $0.eventIdentifier == eventIdentifier }),
+              let type = mockShifts[index].shiftType else {
+            throw CalendarServiceError.eventConversionFailed("Event with identifier \(eventIdentifier) not found")
+        }
+
+        // Keep notes and sick status; only the times change
+        let shift = mockShifts[index]
+        let retimed = type.withTimes(from: start, to: end)
+        let endDate = retimed.duration.spansNextDay
+            ? (Calendar.current.date(byAdding: .day, value: 1, to: shift.date) ?? shift.date)
+            : shift.date
+        mockShifts[index] = ScheduledShift(
+            id: shift.id,
+            eventIdentifier: shift.eventIdentifier,
+            shiftType: retimed,
+            date: shift.date,
+            endDate: endDate,
+            notes: shift.notes,
+            isSickDay: shift.isSickDay,
+            reason: shift.reason,
+            hasCustomTimes: true
+        )
+    }
+
     func resyncAllCalendarEvents() async throws -> (updated: Int, total: Int) {
         if shouldThrowError {
             throw CalendarServiceError.notAuthorized

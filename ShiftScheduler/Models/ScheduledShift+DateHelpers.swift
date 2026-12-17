@@ -57,14 +57,15 @@ extension ScheduledShift {
     /// - ❌ Invalid: Nov 12 Off (all-day) + Nov 12 Night (11 PM - 7 AM)
     func overlaps(with other: ScheduledShift) -> Bool {
         // Special case: all-day shifts only overlap with shifts that START on the same day
-        if let thisType = self.shiftType, case .allDay = thisType.duration {
+        // A variable-time type without times of its own is treated as all-day
+        if let thisType = self.shiftType, thisType.duration.startTime == nil {
             // This shift is all-day, check if other shift starts on the same day
             let thisDay = Calendar.current.startOfDay(for: self.date)
             let otherDay = Calendar.current.startOfDay(for: other.date)
             return thisDay == otherDay
         }
 
-        if let otherType = other.shiftType, case .allDay = otherType.duration {
+        if let otherType = other.shiftType, otherType.duration.startTime == nil {
             // Other shift is all-day, check if this shift starts on the same day
             let thisDay = Calendar.current.startOfDay(for: self.date)
             let otherDay = Calendar.current.startOfDay(for: other.date)
@@ -115,7 +116,7 @@ extension ScheduledShift {
         }
 
         switch shiftType.duration {
-        case .allDay:
+        case .allDay, .variable:
             return Calendar.current.startOfDay(for: date)
         case .scheduled(let from, _):
             return from.toDate(on: date)
@@ -131,7 +132,7 @@ extension ScheduledShift {
         }
 
         switch shiftType.duration {
-        case .allDay:
+        case .allDay, .variable:
             // All-day shift ends at the start of the next day
             return Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: endDate)) ?? endDate
         case .scheduled(_, let to):

@@ -31,6 +31,8 @@ nonisolated enum ProposalError: Error, Equatable, Sendable {
     case alreadyScheduled(day: String, title: String)
     case nothingToUndo
     case nothingToRedo
+    /// A variable-time ("Project") shift type needs times the assistant can't set.
+    case needsTimes(title: String)
 
     var message: String {
         switch self {
@@ -52,6 +54,8 @@ nonisolated enum ProposalError: Error, Equatable, Sendable {
             "There is nothing to undo."
         case .nothingToRedo:
             "There is nothing to redo."
+        case .needsTimes(let title):
+            "\(title) shifts need a start and end time, which can't be set here. Tell the user to add it from the Schedule tab, where they pick the times."
         }
     }
 }
@@ -97,6 +101,9 @@ nonisolated enum ChangeProposal {
             case .success(let resolved): type = resolved
             case .failure(let error): return .failure(error)
             }
+            if type.hasVariableTimes {
+                return .failure(.needsTimes(title: type.title))
+            }
             if shiftsOnDay.contains(where: { $0.shiftType?.id == type.id }) {
                 return .failure(.alreadyScheduled(day: dayLabel, title: type.title))
             }
@@ -108,6 +115,9 @@ nonisolated enum ChangeProposal {
             switch resolveType(request.shiftTypeName, in: shiftTypes) {
             case .success(let resolved): type = resolved
             case .failure(let error): return .failure(error)
+            }
+            if type.hasVariableTimes {
+                return .failure(.needsTimes(title: type.title))
             }
             let shift: ScheduledShift
             switch single(shiftsOnDay, dayLabel: dayLabel) {

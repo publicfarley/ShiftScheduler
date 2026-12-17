@@ -10,6 +10,8 @@ struct AddEditShiftTypeView: View {
     @State private var symbol: String = ""
     @State private var shiftDescription: String = ""
     @State private var isAllDay: Bool = false
+    /// A Project-style type: start and end times are picked for each scheduled shift
+    @State private var hasVariableTimes: Bool = false
     @State private var startTime: Date = {
         var components = DateComponents()
         components.hour = 8
@@ -94,10 +96,14 @@ struct AddEditShiftTypeView: View {
                     }
                 }
 
-                Section("Duration") {
-                    Toggle("All Day", isOn: $isAllDay)
+                Section {
+                    Toggle("Times Set Per Shift", isOn: $hasVariableTimes.animation())
 
-                    if !isAllDay {
+                    if !hasVariableTimes {
+                        Toggle("All Day", isOn: $isAllDay)
+                    }
+
+                    if !hasVariableTimes && !isAllDay {
                         DatePicker(
                             "Start Time",
                             selection: $startTime,
@@ -121,6 +127,12 @@ struct AddEditShiftTypeView: View {
                             }
                             .padding(.vertical, 4)
                         }
+                    }
+                } header: {
+                    Text("Duration")
+                } footer: {
+                    if hasVariableTimes {
+                        Text("Like a Project shift: you pick the start and end time each time you schedule it, and can change them later. Use the shift's notes to tell projects apart.")
                     }
                 }
 
@@ -186,6 +198,8 @@ struct AddEditShiftTypeView: View {
                     switch shiftType.duration {
                     case .allDay:
                         isAllDay = true
+                    case .variable:
+                        hasVariableTimes = true
                     case .scheduled(let from, let to):
                         isAllDay = false
                         startTime = from.toDate()
@@ -214,7 +228,9 @@ struct AddEditShiftTypeView: View {
         }
 
         let duration: ShiftDuration
-        if isAllDay {
+        if hasVariableTimes {
+            duration = .variable
+        } else if isAllDay {
             duration = .allDay
         } else {
             let startTime = HourMinuteTime(from: self.startTime)

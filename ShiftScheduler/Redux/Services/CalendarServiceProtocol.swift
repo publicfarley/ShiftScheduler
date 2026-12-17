@@ -56,6 +56,13 @@ protocol CalendarServiceProtocol: Sendable {
     /// - Throws: CalendarError if the event cannot be found or update fails
     func updateShiftEvent(eventIdentifier: String, newShiftType: ShiftType, date: Date) async throws -> Void
 
+    /// Change the start and end time of a variable-time ("Project") shift,
+    /// keeping its shift type, notes and sick status.
+    /// An end earlier than the start means the shift ends the next day.
+    /// - Throws: ScheduleError.overlappingShifts if the new times overlap another shift,
+    ///   ScheduleError.invalidShiftData if the shift's type has fixed times or the times are equal
+    func updateShiftTimes(eventIdentifier: String, from start: HourMinuteTime, to end: HourMinuteTime) async throws -> Void
+
     /// Delete a shift event from the calendar
     /// - Parameter eventIdentifier: The EventKit event identifier of the shift to delete
     /// - Throws: ScheduleError if deletion fails
@@ -111,4 +118,35 @@ protocol CalendarServiceProtocol: Sendable {
     /// - Throws: `CalendarServiceError.notAuthorized` if calendar access is denied, or
     ///   `CalendarServiceError.eventConversionFailed` if the calendar no longer exists.
     func loadCalendarEvents(calendarIdentifier: String, from startDate: Date, through endDate: Date) async throws -> [CalendarAudit.ExternalEvent]
+}
+
+extension CalendarServiceProtocol {
+    /// Carries out one undo or redo step worked out by `ShiftHistory`.
+    func apply(_ mutation: CalendarMutation) async throws {
+        switch mutation {
+        case .create(let date, let shiftType):
+            _ = try await createShiftEvent(date: date, shiftType: shiftType, notes: nil)
+        case .update(let shift, let shiftType):
+            try await updateShiftEvent(eventIdentifier: shift.eventIdentifier, newShiftType: shiftType, date: shift.date)
+        case .retime(let shift, let start, let end):
+            try await updateShiftTimes(eventIdentifier: shift.eventIdentifier, from: start, to: end)
+        case .delete(let shift):
+            try await deleteShiftEvent(eventIdentifier: shift.eventIdentifier)
+        }
+    }
+
+    /// Works out the calendar change that undoes or redoes `entry`, from the
+    /// shifts around its day and the current shift types.
+    func historyMutation(
+        for entry: ChangeLogEntry,
+        direction: ShiftHistory.Direction,
+        shiftTypes: [ShiftType]
+    ) async throws -> Result<CalendarMutation, ShiftHistory.PlanError> {
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: entry.scheduledShiftDate)
+        let start = calendar.date(byAdding: .day, value: -1, to: day) ?? day
+        let end = calendar.date(byAdding: .day, value: 2, to: day) ?? day
+        let shifts = try await loadShifts(from: start, to: end)
+        return ShiftHistory.mutation(for: entry, direction: direction, shifts: shifts, shiftTypes: shiftTypes, calendar: calendar)
+    }
 }

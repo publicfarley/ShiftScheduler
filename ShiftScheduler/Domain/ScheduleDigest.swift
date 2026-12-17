@@ -83,6 +83,8 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
         switch duration {
         case .allDay:
             return "All day"
+        case .variable:
+            return "times not set"
         case .scheduled(let from, let to):
             return "\(clock(from))–\(clock(to))"
         }

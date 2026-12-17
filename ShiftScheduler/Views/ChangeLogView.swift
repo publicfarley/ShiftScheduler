@@ -175,6 +175,7 @@ struct EnhancedChangeLogCard: View {
         case .redo: return .purple
         case .markedAsSick: return .orange
         case .unmarkedAsSick: return .blue
+        case .timesChanged: return .teal
         }
     }
 
@@ -187,6 +188,7 @@ struct EnhancedChangeLogCard: View {
         case .redo: return "arrow.uturn.forward.circle.fill"
         case .markedAsSick: return "thermometer.medium"
         case .unmarkedAsSick: return "thermometer.medium.slash"
+        case .timesChanged: return "clock.arrow.2.circlepath"
         }
     }
 
@@ -295,7 +297,7 @@ struct EnhancedChangeLogCard: View {
     @ViewBuilder
     private var shiftDetailsView: some View {
         switch entry.changeType {
-        case .switched:
+        case .switched, .timesChanged:
             if let oldSnapshot = entry.oldShiftSnapshot,
                let newSnapshot = entry.newShiftSnapshot {
                 ShiftComparisonView(oldShift: oldSnapshot, newShift: newSnapshot)

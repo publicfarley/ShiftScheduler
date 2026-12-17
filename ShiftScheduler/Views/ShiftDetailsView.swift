@@ -43,6 +43,8 @@ struct ShiftDetailsView: View {
             if let staged, let saved {
                 for change in staged.changes(from: saved) {
                     switch change {
+                    case .updateTimes(let start, let end):
+                        await store.dispatch(action: .schedule(.updateShiftTimes(saved, start: start, end: end)))
                     case .markSick(let reason):
                         await store.dispatch(action: .schedule(.markShiftAsSick(saved, reason: reason)))
                     case .unmarkSick:
@@ -329,16 +331,56 @@ struct ShiftDetailsView: View {
                     )
                 }
 
+                // Project shift: its own start and end time, staged until Done
+                if currentShift.canEditTimes {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "clock.fill")
+                                .font(.body)
+                                .foregroundColor(cardColor)
+
+                            Text("Times")
+                                .font(.headline)
+                                .foregroundColor(.primary)
+                        }
+
+                        ShiftTimesPicker(
+                            start: Binding(
+                                get: { currentDraft(for: currentShift).startTime },
+                                set: { newValue in stageEdit(for: currentShift) { $0.startTime = newValue } }
+                            ),
+                            end: Binding(
+                                get: { currentDraft(for: currentShift).endTime },
+                                set: { newValue in stageEdit(for: currentShift) { $0.endTime = newValue } }
+                            ),
+                            accent: cardColor
+                        )
+
+                        Text("Change the times if the work runs shorter or longer than planned. Saved when you tap Done.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16)
+                            .fill(.white)
+                            .shadow(color: .black.opacity(0.08), radius: 8, x: 0, y: 2)
+                    )
+                }
+
                 // Details section
                 VStack(spacing: 16) {
-                    DetailRow(
-                        icon: "clock.fill",
-                        label: "Time",
-                        value: formattedTime,
-                        color: cardColor
-                    )
+                    if !currentShift.canEditTimes {
+                        DetailRow(
+                            icon: "clock.fill",
+                            label: "Time",
+                            value: formattedTime,
+                            color: cardColor
+                        )
 
-                    Divider()
+                        Divider()
+                    }
 
                     if let location = currentShift.shiftType?.location {
                         DetailRow(

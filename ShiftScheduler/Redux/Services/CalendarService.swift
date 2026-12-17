@@ -205,6 +205,7 @@ final class CalendarService: CalendarServiceProtocol, @unchecked Sendable {
 
     func createShiftEvent(date: Date, shiftType: ShiftType, notes: String?) async throws -> ScheduledShift {
         logger.debug("Creating shift event for \(shiftType.title) on \(date.formatted())")
+        try Self.requireTimes(shiftType)
 
         // Check authorization
         guard try await isCalendarAuthorized() else {
@@ -295,6 +296,8 @@ final class CalendarService: CalendarServiceProtocol, @unchecked Sendable {
     }
 
     func updateShiftEvent(eventIdentifier: String, newShiftType: ShiftType, date: Date) async throws {
+        try Self.requireTimes(newShiftType)
+
         // Check authorization
         guard try await isCalendarAuthorized() else {
             throw CalendarServiceError.notAuthorized
@@ -357,6 +360,64 @@ final class CalendarService: CalendarServiceProtocol, @unchecked Sendable {
             logger.debug("Updated shift event \(eventIdentifier) with shift type \(newShiftType.title)")
         } catch {
             throw CalendarServiceError.eventConversionFailed("Failed to save updated event: \(error.localizedDescription)")
+        }
+    }
+
+    /// A variable-time ("Project") shift type must be given its times before it is scheduled.
+    private static func requireTimes(_ shiftType: ShiftType) throws {
+        if shiftType.hasVariableTimes {
+            throw ScheduleError.invalidShiftData("Choose a start and end time for \(shiftType.title)")
+        }
+        if let start = shiftType.duration.startTime, let end = shiftType.duration.endTime, start == end {
+            throw ScheduleError.invalidShiftData("The start and end time cannot be the same")
+        }
+    }
+
+    func updateShiftTimes(eventIdentifier: String, from start: HourMinuteTime, to end: HourMinuteTime) async throws {
+        logger.debug("Updating times for shift event \(eventIdentifier)")
+
+        guard try await isCalendarAuthorized() else {
+            throw CalendarServiceError.notAuthorized
+        }
+
+        guard let event = eventStore.event(withIdentifier: eventIdentifier) else {
+            throw CalendarServiceError.eventConversionFailed("Event with identifier \(eventIdentifier) not found")
+        }
+
+        let startDay = Calendar.current.startOfDay(for: event.startDate)
+        let rangeStart = Calendar.current.date(byAdding: .day, value: -1, to: startDay) ?? startDay
+        let rangeEnd = Calendar.current.date(byAdding: .day, value: 2, to: startDay) ?? startDay
+        let existingShifts = try await loadShifts(from: rangeStart, to: rangeEnd)
+
+        guard let current = existingShifts.first(where: { $0.eventIdentifier == eventIdentifier }),
+              let currentType = current.shiftType else {
+            throw ScheduleError.shiftNotFound
+        }
+        guard current.canEditTimes else {
+            throw ScheduleError.invalidShiftData("Only a shift whose type has times set per shift can have its times changed")
+        }
+
+        let retimedType = currentType.withTimes(from: start, to: end)
+        try Self.requireTimes(retimedType)
+
+        // Overlap check against every other shift, so a longer project can't run into the next shift
+        let endDay = retimedType.duration.spansNextDay
+            ? (Calendar.current.date(byAdding: .day, value: 1, to: startDay) ?? startDay)
+            : startDay
+        let retimed = ScheduledShift(eventIdentifier: eventIdentifier, shiftType: retimedType, date: startDay, endDate: endDay)
+        if let overlapping = retimed.findOverlap(in: existingShifts.filter { $0.eventIdentifier != eventIdentifier }) {
+            let titles = [overlapping.shiftType?.title].compactMap { $0 }
+            throw ScheduleError.overlappingShifts(date: startDay, existingShifts: titles)
+        }
+
+        // Only the dates change: title, location and notes (with sick status) stay as they are
+        configureEventDates(event, shiftType: retimedType, baseDate: startDay)
+
+        do {
+            try eventStore.save(event, span: .thisEvent)
+            logger.debug("Updated times for shift event \(eventIdentifier) to \(retimedType.timeRangeString)")
+        } catch {
+            throw CalendarServiceError.eventConversionFailed("Failed to save updated times: \(error.localizedDescription)")
         }
     }
 
@@ -452,9 +513,12 @@ final class CalendarService: CalendarServiceProtocol, @unchecked Sendable {
             event.title = "\(shiftType.symbol): \(shiftType.title)"
             event.location = "\(shiftType.location.name): \(formatAddress(shiftType.location.address))"
 
-            // Reconfigure event dates based on new shift type duration
-            let baseDate = Calendar.current.startOfDay(for: shift.date)
-            configureEventDates(event, shiftType: shiftType, baseDate: baseDate)
+            // Reconfigure event dates based on new shift type duration.
+            // A variable-time type keeps each event's own times.
+            if !shiftType.hasVariableTimes {
+                let baseDate = Calendar.current.startOfDay(for: shift.date)
+                configureEventDates(event, shiftType: shiftType, baseDate: baseDate)
+            }
 
             // Preserve shift type ID in notes (don't override user notes)
             let currentNotes = event.notes ?? ""
@@ -824,7 +888,8 @@ final class CalendarService: CalendarServiceProtocol, @unchecked Sendable {
             location: event.location,
             notes: userNotes,
             isSickDay: isSickDay,
-            reason: reason
+            reason: reason,
+            eventTimes: event.isAllDay ? nil : (HourMinuteTime(from: event.startDate), HourMinuteTime(from: event.endDate))
         )
     }
 
@@ -853,15 +918,22 @@ final class CalendarService: CalendarServiceProtocol, @unchecked Sendable {
         let startDate = Calendar.current.startOfDay(for: event.startDate)
         let endDate = Calendar.current.startOfDay(for: event.endDate)
 
+        // A variable-time ("Project") shift type takes this event's own times
+        let isCustomTimed = shiftType.hasVariableTimes && !event.isAllDay
+        let effectiveType = isCustomTimed
+            ? shiftType.withTimes(from: HourMinuteTime(from: event.startDate), to: HourMinuteTime(from: event.endDate))
+            : shiftType
+
         let shift = ScheduledShift(
             id: UUID(uuidString: event.eventIdentifier) ?? UUID(),
             eventIdentifier: event.eventIdentifier,
-            shiftType: shiftType,
+            shiftType: effectiveType,
             date: startDate,
             endDate: endDate,
             notes: userNotes,
             isSickDay: isSickDay,
-            reason: reason
+            reason: reason,
+            hasCustomTimes: isCustomTimed
         )
 
         return shift

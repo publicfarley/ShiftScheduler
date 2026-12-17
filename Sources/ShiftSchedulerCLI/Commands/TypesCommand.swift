@@ -52,6 +52,7 @@ struct TypesCommand: AsyncParsableCommand {
                 EXAMPLES:
                   shift-scheduler types add --title "Day Shift" --symbol D --location "Downtown" --start 07:00 --end 15:00
                   shift-scheduler types add --title "On Call" --symbol OC --location "Downtown" --all-day
+                  shift-scheduler types add --title "Project" --symbol P --location "Downtown" --times-per-shift
                   shift-scheduler types add --title "Night Shift" --symbol N --location "Downtown" --start 19:00 --end 07:00 --dry-run
                 """
         )
@@ -77,11 +78,18 @@ struct TypesCommand: AsyncParsableCommand {
         @Flag(name: .customLong("all-day"), help: "Create an all-day shift type instead of a timed one.")
         var allDay = false
 
+        @Flag(name: .customLong("times-per-shift"), help: "Times are picked for each scheduled shift (a Project-style type) instead of fixed.")
+        var timesPerShift = false
+
         @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
         func validate() throws {
-            if allDay {
+            if timesPerShift {
+                guard !allDay, start == nil, end == nil else {
+                    throw ValidationError("--times-per-shift cannot be combined with --all-day or --start/--end.")
+                }
+            } else if allDay {
                 guard start == nil, end == nil else {
                     throw ValidationError("--all-day cannot be combined with --start/--end.")
                 }
@@ -97,7 +105,9 @@ struct TypesCommand: AsyncParsableCommand {
                 let controller = options.makeController()
                 let shiftLocation = try await controller.resolveLocation(location)
                 let duration: ShiftDuration
-                if allDay {
+                if timesPerShift {
+                    duration = .variable
+                } else if allDay {
                     duration = .allDay
                 } else {
                     duration = .scheduled(
@@ -169,6 +179,9 @@ struct TypesCommand: AsyncParsableCommand {
         @Flag(name: .customLong("all-day"), help: "Make this an all-day shift type.")
         var allDay = false
 
+        @Flag(name: .customLong("times-per-shift"), help: "Make this a Project-style type whose times are picked for each scheduled shift.")
+        var timesPerShift = false
+
         @OptionGroup var preview: DryRunOption
         @OptionGroup var options: GlobalOptions
 
@@ -176,11 +189,14 @@ struct TypesCommand: AsyncParsableCommand {
             if allDay, start != nil || end != nil {
                 throw ValidationError("--all-day cannot be combined with --start/--end.")
             }
+            if timesPerShift, allDay || start != nil || end != nil {
+                throw ValidationError("--times-per-shift cannot be combined with --all-day or --start/--end.")
+            }
             if (start == nil) != (end == nil) {
                 throw ValidationError("Provide both --start and --end to change times.")
             }
             let anyChange = title != nil || symbol != nil || description != nil
-                || location != nil || start != nil || allDay
+                || location != nil || start != nil || allDay || timesPerShift
             guard anyChange else {
                 throw ValidationError("Nothing to change. Provide at least one field to edit.")
             }
@@ -197,7 +213,9 @@ struct TypesCommand: AsyncParsableCommand {
                 if let location {
                     type.location = try await controller.resolveLocation(location)
                 }
-                if allDay {
+                if timesPerShift {
+                    type.duration = .variable
+                } else if allDay {
                     type.duration = .allDay
                 } else if let start, let end {
                     type.duration = .scheduled(

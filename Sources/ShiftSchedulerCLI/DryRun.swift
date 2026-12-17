@@ -169,6 +169,30 @@ extension DryRunPreview {
         )
     }
 
+    static func editTimes(_ plan: CLIController.EditTimesPlan) -> DryRunPreview {
+        let shift = plan.shift
+        let retimed = plan.retimedType ?? shift.shiftType
+        let after = ScheduledShift(
+            id: shift.id,
+            eventIdentifier: shift.eventIdentifier,
+            shiftType: retimed,
+            date: shift.date,
+            notes: shift.notes,
+            isSickDay: shift.isSickDay,
+            reason: shift.reason,
+            hasCustomTimes: true
+        )
+        let from = shift.shiftType?.timeRangeString ?? "no times"
+        let to = retimed?.timeRangeString ?? "no times"
+        return DryRunPreview(
+            action: "schedule edit",
+            summary: "Would change the times of \(label(shift.shiftType)) on \(OutputFormatter.dayString(shift.date)) from \(from) to \(to).",
+            effects: ["Updates the start and end of calendar event \(shift.eventIdentifier)", recordsHistory],
+            before: .shift(ShiftDTO(shift)),
+            after: .shift(ShiftDTO(after))
+        )
+    }
+
     static func switchShift(shift: ScheduledShift, to newType: ShiftType, reason: String?) -> DryRunPreview {
         let after = ScheduledShift(
             id: shift.id,
@@ -211,6 +235,20 @@ extension DryRunPreview {
                 notes: shift.notes,
                 isSickDay: shift.isSickDay,
                 reason: shift.reason
+            )))
+        case .retime(let shift, let start, let end):
+            let retimed = shift.shiftType?.withTimes(from: start, to: end)
+            effect = "Changes the times of calendar event \(shift.eventIdentifier) from \(shift.shiftType?.timeRangeString ?? "no times") to \(retimed?.timeRangeString ?? "no times")"
+            before = .shift(ShiftDTO(shift))
+            after = .shift(ShiftDTO(ScheduledShift(
+                id: shift.id,
+                eventIdentifier: shift.eventIdentifier,
+                shiftType: retimed,
+                date: shift.date,
+                notes: shift.notes,
+                isSickDay: shift.isSickDay,
+                reason: shift.reason,
+                hasCustomTimes: true
             )))
         case .delete(let shift):
             effect = "Deletes calendar event \(shift.eventIdentifier) (\(label(shift.shiftType)))"

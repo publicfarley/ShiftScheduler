@@ -9,9 +9,13 @@ struct ScheduledShift: Identifiable, Equatable, Sendable {
     let notes: String?
     let isSickDay: Bool
     let reason: String?
+    /// True when this shift's times were chosen for it alone (a variable-time
+    /// "Project" shift). `shiftType.duration` then holds this shift's own times.
+    let hasCustomTimes: Bool
 
-    init(id: UUID = UUID(), eventIdentifier: String, shiftType: ShiftType?, date: Date, endDate: Date? = nil, notes: String? = nil, isSickDay: Bool = false, reason: String? = nil) {
+    init(id: UUID = UUID(), eventIdentifier: String, shiftType: ShiftType?, date: Date, endDate: Date? = nil, notes: String? = nil, isSickDay: Bool = false, reason: String? = nil, hasCustomTimes: Bool = false) {
         self.id = id
+        self.hasCustomTimes = hasCustomTimes
         self.eventIdentifier = eventIdentifier
         self.shiftType = shiftType
         self.date = date
@@ -33,12 +37,25 @@ struct ScheduledShift: Identifiable, Equatable, Sendable {
     init(from shiftData: ScheduledShiftData, shiftType: ShiftType?) {
         self.id = UUID()
         self.eventIdentifier = shiftData.eventIdentifier
-        self.shiftType = shiftType
+        // A variable-time shift type takes this shift's own times from its event
+        if let shiftType, shiftType.hasVariableTimes, let times = shiftData.eventTimes {
+            self.shiftType = shiftType.withTimes(from: times.from, to: times.to)
+            self.hasCustomTimes = true
+        } else {
+            self.shiftType = shiftType
+            self.hasCustomTimes = false
+        }
         self.date = shiftData.startDate
         self.notes = shiftData.notes
         self.isSickDay = shiftData.isSickDay
         self.reason = shiftData.reason
         self.endDate = shiftData.endDate
+    }
+
+    /// True when this shift's start and end times can be set on their own:
+    /// its shift type is a variable-time ("Project") type.
+    var canEditTimes: Bool {
+        hasCustomTimes || shiftType?.hasVariableTimes == true
     }
 
     /// Number of calendar days this shift spans (1 for same-day, 2 for overnight)
@@ -54,6 +71,8 @@ struct ScheduledShift: Identifiable, Equatable, Sendable {
         return lhs.id == rhs.id &&
                lhs.eventIdentifier == rhs.eventIdentifier &&
                lhs.shiftType?.id == rhs.shiftType?.id &&
+               lhs.shiftType?.duration == rhs.shiftType?.duration &&
+               lhs.hasCustomTimes == rhs.hasCustomTimes &&
                lhs.date == rhs.date &&
                lhs.endDate == rhs.endDate &&
                lhs.notes == rhs.notes &&
