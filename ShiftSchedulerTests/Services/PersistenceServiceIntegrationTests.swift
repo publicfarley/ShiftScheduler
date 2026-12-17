@@ -27,8 +27,8 @@ struct PersistenceServiceIntegrationTests {
     /// Create a PersistenceService with temporary directory
     static func createTestService() -> (service: PersistenceService, tempDir: URL) {
         let tempDir = createTemporaryDirectory()
-        let shiftTypeRepo = ShiftTypeRepository(directoryURL: tempDir)
-        let locationRepo = LocationRepository(directoryURL: tempDir)
+        let shiftTypeRepo = ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore())
+        let locationRepo = LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore())
         let changeLogRepo = ChangeLogRepository(directoryURL: tempDir)
         let userProfileRepo = UserProfileRepository(directoryURL: tempDir)
         let service = PersistenceService(

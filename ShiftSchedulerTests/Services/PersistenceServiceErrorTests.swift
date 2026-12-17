@@ -121,7 +121,7 @@ struct PersistenceServiceErrorTests {
     func testHandlesMissingFile() async throws {
         let nonExistentDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("nonexistent-\(UUID())")
-        let repo = ShiftTypeRepository(directoryURL: nonExistentDir)
+        let repo = ShiftTypeRepository(directoryURL: nonExistentDir, cloudStore: NoOpCloudStore())
 
         // Should return empty array for missing directory, not throw
         let result = try await repo.fetchAll()
@@ -134,7 +134,7 @@ struct PersistenceServiceErrorTests {
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
         // Create a corrupted JSON file
-        let repo = ShiftTypeRepository(directoryURL: tempDir)
+        let repo = ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore())
         let corruptedFile = tempDir.appendingPathComponent("shiftTypes.json")
         try "{ invalid json }".write(to: corruptedFile, atomically: true, encoding: .utf8)
 
@@ -203,7 +203,7 @@ struct PersistenceServiceErrorTests {
         let tempDir = Self.createTemporaryDirectory()
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
-        let repo = LocationRepository(directoryURL: tempDir)
+        let repo = LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore())
         let corruptedFile = tempDir.appendingPathComponent("locations.json")
         try "{ invalid json }".write(to: corruptedFile, atomically: true, encoding: .utf8)
 
@@ -223,7 +223,7 @@ struct PersistenceServiceErrorTests {
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
         let shiftType = Self.createTestShiftType()
-        let repo = ShiftTypeRepository(directoryURL: tempDir)
+        let repo = ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore())
 
         try await repo.save(shiftType)
         let loaded = try await repo.fetchAll()
@@ -243,7 +243,7 @@ struct PersistenceServiceErrorTests {
             name: "Café & Bar 🍺",
             address: "123 \"Main\" St. (Apt #5)"
         )
-        let repo = LocationRepository(directoryURL: tempDir)
+        let repo = LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore())
 
         try await repo.save(location)
         let loaded = try await repo.fetchAll()
@@ -261,8 +261,8 @@ struct PersistenceServiceErrorTests {
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
         let service = PersistenceService(
-            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir),
-            locationRepository: LocationRepository(directoryURL: tempDir),
+            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
+            locationRepository: LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
             changeLogRepository: ChangeLogRepository(directoryURL: tempDir)
         )
 
@@ -279,8 +279,8 @@ struct PersistenceServiceErrorTests {
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
         let service = PersistenceService(
-            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir),
-            locationRepository: LocationRepository(directoryURL: tempDir),
+            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
+            locationRepository: LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
             changeLogRepository: ChangeLogRepository(directoryURL: tempDir)
         )
 
@@ -299,8 +299,8 @@ struct PersistenceServiceErrorTests {
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
         let service = PersistenceService(
-            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir),
-            locationRepository: LocationRepository(directoryURL: tempDir),
+            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
+            locationRepository: LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
             changeLogRepository: ChangeLogRepository(directoryURL: tempDir)
         )
 
@@ -324,8 +324,8 @@ struct PersistenceServiceErrorTests {
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
         let service = PersistenceService(
-            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir),
-            locationRepository: LocationRepository(directoryURL: tempDir),
+            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
+            locationRepository: LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
             changeLogRepository: ChangeLogRepository(directoryURL: tempDir)
         )
 
@@ -408,8 +408,8 @@ struct PersistenceServiceErrorTests {
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
         let service = PersistenceService(
-            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir),
-            locationRepository: LocationRepository(directoryURL: tempDir),
+            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
+            locationRepository: LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
             changeLogRepository: ChangeLogRepository(directoryURL: tempDir)
         )
 
@@ -428,8 +428,8 @@ struct PersistenceServiceErrorTests {
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
         let service = PersistenceService(
-            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir),
-            locationRepository: LocationRepository(directoryURL: tempDir),
+            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
+            locationRepository: LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
             changeLogRepository: ChangeLogRepository(directoryURL: tempDir)
         )
 
@@ -462,8 +462,8 @@ struct PersistenceServiceErrorTests {
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
         let service = PersistenceService(
-            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir),
-            locationRepository: LocationRepository(directoryURL: tempDir),
+            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
+            locationRepository: LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
             changeLogRepository: ChangeLogRepository(directoryURL: tempDir)
         )
 
@@ -555,8 +555,8 @@ struct PersistenceServiceErrorTests {
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
         let service = PersistenceService(
-            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir),
-            locationRepository: LocationRepository(directoryURL: tempDir),
+            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
+            locationRepository: LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
             changeLogRepository: ChangeLogRepository(directoryURL: tempDir),
             userProfileRepository: UserProfileRepository(directoryURL: tempDir)
         )
@@ -574,8 +574,8 @@ struct PersistenceServiceErrorTests {
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
         let service = PersistenceService(
-            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir),
-            locationRepository: LocationRepository(directoryURL: tempDir),
+            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
+            locationRepository: LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
             changeLogRepository: ChangeLogRepository(directoryURL: tempDir),
             userProfileRepository: UserProfileRepository(directoryURL: tempDir)
         )
@@ -633,8 +633,8 @@ struct PersistenceServiceErrorTests {
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
         let service = PersistenceService(
-            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir),
-            locationRepository: LocationRepository(directoryURL: tempDir),
+            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
+            locationRepository: LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
             changeLogRepository: ChangeLogRepository(directoryURL: tempDir)
         )
 
@@ -649,8 +649,8 @@ struct PersistenceServiceErrorTests {
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
         let service = PersistenceService(
-            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir),
-            locationRepository: LocationRepository(directoryURL: tempDir),
+            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
+            locationRepository: LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
             changeLogRepository: ChangeLogRepository(directoryURL: tempDir),
             userProfileRepository: UserProfileRepository(directoryURL: tempDir)
         )
@@ -690,8 +690,8 @@ struct PersistenceServiceErrorTests {
         defer { Self.cleanupTemporaryDirectory(tempDir) }
 
         let service = PersistenceService(
-            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir),
-            locationRepository: LocationRepository(directoryURL: tempDir),
+            shiftTypeRepository: ShiftTypeRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
+            locationRepository: LocationRepository(directoryURL: tempDir, cloudStore: NoOpCloudStore()),
             changeLogRepository: ChangeLogRepository(directoryURL: tempDir)
         )
 

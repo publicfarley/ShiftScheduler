@@ -13,11 +13,12 @@ actor LocationRepository: Sendable {
     private let fileManager = FileManager.default
     internal let directoryURL: URL
     private let fileName = "locations.json"
-    private let cloudKitManager: CloudKitManager
+    /// CloudKit in the app and CLI; tests inject a store that never reaches the cloud
+    private let cloudStore: any LocationCloudStore
 
-    init(directoryURL: URL? = nil, cloudKitManager: CloudKitManager = CloudKitManager()) {
+    init(directoryURL: URL? = nil, cloudStore: any LocationCloudStore = CloudKitManager()) {
         self.directoryURL = directoryURL ?? Self.defaultDirectory
-        self.cloudKitManager = cloudKitManager
+        self.cloudStore = cloudStore
     }
 
     /// Ensure the directory exists
@@ -92,7 +93,7 @@ actor LocationRepository: Sendable {
     /// Pull locations from CloudKit into the local file and wait for the result.
     /// - Returns: The number of records CloudKit returned.
     func pullFromCloudKit() async throws -> Int {
-        let cloud = try await cloudKitManager.fetchAllLocations()
+        let cloud = try await cloudStore.fetchAllLocations()
         try await mergeFromCloud(cloud)
         return cloud.count
     }
@@ -124,7 +125,7 @@ actor LocationRepository: Sendable {
     /// Sync a single location to CloudKit
     private func syncOneToCloudKit(_ location: Location) async {
         do {
-            try await cloudKitManager.saveLocation(location)
+            try await cloudStore.saveLocation(location)
             logger.debug("Synced Location to CloudKit: \(location.name)")
         } catch {
             logger.warning("Failed to sync Location to CloudKit (offline?): \(error.localizedDescription)")
@@ -134,7 +135,7 @@ actor LocationRepository: Sendable {
     /// Delete a location from CloudKit
     private func deleteOneFromCloudKit(_ id: UUID) async {
         do {
-            try await cloudKitManager.deleteLocation(id: id)
+            try await cloudStore.deleteLocation(id: id)
             logger.debug("Deleted Location from CloudKit: \(id)")
         } catch {
             logger.warning("Failed to delete Location from CloudKit (offline?): \(error.localizedDescription)")
@@ -177,25 +178,8 @@ actor LocationRepository: Sendable {
     /// Sync all locations from CloudKit to local cache
     private func syncFromCloudKit() async {
         do {
-            let cloudLocations = try await cloudKitManager.fetchAllLocations()
+            let cloudLocations = try await cloudStore.fetchAllLocations()
             try await mergeFromCloud(cloudLocations)
-        } catch let error as CloudKitManager.CloudKitError {
-            if case .fetchFailed(let message) = error, message.contains("schema not configured") {
-                // First-time setup - try to initialize schema in development
-                logger.warning("Attempting automatic schema initialization...")
-                do {
-                    try await cloudKitManager.initializeSchemaIfNeeded()
-                    // Retry fetch after initialization
-                    let cloudLocations = try await cloudKitManager.fetchAllLocations()
-                    try await mergeFromCloud(cloudLocations)
-                    logger.debug("✅ Schema initialized and synced successfully")
-                } catch {
-                    logger.error("Schema initialization failed: \(error.localizedDescription)")
-                    logger.error("📚 Manual setup required - see CLOUDKIT_SETUP.md")
-                }
-            } else {
-                logger.warning("Failed to sync Locations from CloudKit (offline?): \(error.localizedDescription)")
-            }
         } catch {
             logger.warning("Failed to sync Locations from CloudKit (offline?): \(error.localizedDescription)")
         }

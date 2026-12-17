@@ -11,11 +11,11 @@ final class CLIController {
 
     convenience init(dataDirectory: URL? = nil) {
         let cloudKit = CloudKitManager()
-        let shiftTypeRepository = ShiftTypeRepository(directoryURL: dataDirectory, cloudKitManager: cloudKit)
+        let shiftTypeRepository = ShiftTypeRepository(directoryURL: dataDirectory, cloudStore: cloudKit)
         self.init(
             persistence: PersistenceService(
                 shiftTypeRepository: shiftTypeRepository,
-                locationRepository: LocationRepository(directoryURL: dataDirectory, cloudKitManager: cloudKit),
+                locationRepository: LocationRepository(directoryURL: dataDirectory, cloudStore: cloudKit),
                 changeLogRepository: ChangeLogRepository(directoryURL: dataDirectory),
                 userProfileRepository: UserProfileRepository(directoryURL: dataDirectory)
             ),

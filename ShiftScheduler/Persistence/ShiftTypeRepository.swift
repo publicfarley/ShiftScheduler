@@ -13,11 +13,12 @@ actor ShiftTypeRepository: Sendable {
     private let fileManager = FileManager.default
     internal let directoryURL: URL
     private let fileName = "shiftTypes.json"
-    private let cloudKitManager: CloudKitManager
+    /// CloudKit in the app and CLI; tests inject a store that never reaches the cloud
+    private let cloudStore: any ShiftTypeCloudStore
 
-    init(directoryURL: URL? = nil, cloudKitManager: CloudKitManager = CloudKitManager()) {
+    init(directoryURL: URL? = nil, cloudStore: any ShiftTypeCloudStore = CloudKitManager()) {
         self.directoryURL = directoryURL ?? Self.defaultDirectory
-        self.cloudKitManager = cloudKitManager
+        self.cloudStore = cloudStore
     }
 
     /// Ensure the directory exists
@@ -94,7 +95,7 @@ actor ShiftTypeRepository: Sendable {
     /// Unlike the background sync, this reports failures to the caller.
     /// - Returns: The number of records CloudKit returned.
     func pullFromCloudKit() async throws -> Int {
-        let cloud = try await cloudKitManager.fetchAllShiftTypes()
+        let cloud = try await cloudStore.fetchAllShiftTypes()
         try await mergeFromCloud(cloud)
         return cloud.count
     }
@@ -126,7 +127,7 @@ actor ShiftTypeRepository: Sendable {
     /// Sync a single shift type to CloudKit
     private func syncOneToCloudKit(_ shiftType: ShiftType) async {
         do {
-            try await cloudKitManager.saveShiftType(shiftType)
+            try await cloudStore.saveShiftType(shiftType)
             logger.debug("Synced ShiftType to CloudKit: \(shiftType.title)")
         } catch {
             logger.warning("Failed to sync ShiftType to CloudKit (offline?): \(error.localizedDescription)")
@@ -136,7 +137,7 @@ actor ShiftTypeRepository: Sendable {
     /// Delete a shift type from CloudKit
     private func deleteOneFromCloudKit(_ id: UUID) async {
         do {
-            try await cloudKitManager.deleteShiftType(id: id)
+            try await cloudStore.deleteShiftType(id: id)
             logger.debug("Deleted ShiftType from CloudKit: \(id)")
         } catch {
             logger.warning("Failed to delete ShiftType from CloudKit (offline?): \(error.localizedDescription)")
@@ -182,25 +183,8 @@ actor ShiftTypeRepository: Sendable {
     /// Sync all shift types from CloudKit to local cache
     private func syncFromCloudKit() async {
         do {
-            let cloudShiftTypes = try await cloudKitManager.fetchAllShiftTypes()
+            let cloudShiftTypes = try await cloudStore.fetchAllShiftTypes()
             try await mergeFromCloud(cloudShiftTypes)
-        } catch let error as CloudKitManager.CloudKitError {
-            if case .fetchFailed(let message) = error, message.contains("schema not configured") {
-                // First-time setup - try to initialize schema in development
-                logger.warning("Attempting automatic schema initialization...")
-                do {
-                    try await cloudKitManager.initializeSchemaIfNeeded()
-                    // Retry fetch after initialization
-                    let cloudShiftTypes = try await cloudKitManager.fetchAllShiftTypes()
-                    try await mergeFromCloud(cloudShiftTypes)
-                    logger.debug("✅ Schema initialized and synced successfully")
-                } catch {
-                    logger.error("Schema initialization failed: \(error.localizedDescription)")
-                    logger.error("📚 Manual setup required - see CLOUDKIT_SETUP.md")
-                }
-            } else {
-                logger.warning("Failed to sync ShiftTypes from CloudKit (offline?): \(error.localizedDescription)")
-            }
         } catch {
             logger.warning("Failed to sync ShiftTypes from CloudKit (offline?): \(error.localizedDescription)")
         }
