@@ -33,16 +33,37 @@ struct HourMinuteTime: Codable, Equatable, Hashable, Sendable {
 enum ShiftDuration: Equatable, Hashable, Sendable {
     case allDay
     case scheduled(from: HourMinuteTime, to: HourMinuteTime)
+    /// Times are chosen for each scheduled shift instead of fixed by the shift type
+    /// (the "Project" shift). Only a shift type template carries this case: a
+    /// scheduled shift of such a type carries `.scheduled` with its own times.
+    case variable
 
     var isAllDay: Bool {
         if case .allDay = self { return true }
         return false
     }
 
+    /// True for a shift type whose start and end times are picked per shift.
+    nonisolated var isVariable: Bool {
+        if case .variable = self { return true }
+        return false
+    }
+
+    /// The fixed start/end times, or nil for all-day and variable durations.
+    nonisolated var times: (from: HourMinuteTime, to: HourMinuteTime)? {
+        if case .scheduled(let from, let to) = self { return (from, to) }
+        return nil
+    }
+
+    /// Shown in place of a time range for a variable-time shift type.
+    nonisolated static let variableTimesLabel = "Times set per shift"
+
     var startTimeString: String {
         switch self {
         case .allDay:
             return "All Day"
+        case .variable:
+            return Self.variableTimesLabel
         case .scheduled(let from, _):
             return from.timeString
         }
@@ -50,7 +71,7 @@ enum ShiftDuration: Equatable, Hashable, Sendable {
 
     var endTimeString: String {
         switch self {
-        case .allDay:
+        case .allDay, .variable:
             return ""
         case .scheduled(_, let to):
             return to.timeString
@@ -61,6 +82,8 @@ enum ShiftDuration: Equatable, Hashable, Sendable {
         switch self {
         case .allDay:
             return "All Day"
+        case .variable:
+            return Self.variableTimesLabel
         case .scheduled(let from, let to):
             if spansNextDay {
                 return "\(from.timeString) - \(to.timeString) +1"
@@ -72,7 +95,7 @@ enum ShiftDuration: Equatable, Hashable, Sendable {
 
     var startTime: HourMinuteTime? {
         switch self {
-        case .allDay:
+        case .allDay, .variable:
             return nil
         case .scheduled(let from, _):
             return from
@@ -81,7 +104,7 @@ enum ShiftDuration: Equatable, Hashable, Sendable {
 
     var endTime: HourMinuteTime? {
         switch self {
-        case .allDay:
+        case .allDay, .variable:
             return nil
         case .scheduled(_, let to):
             return to
@@ -92,7 +115,7 @@ enum ShiftDuration: Equatable, Hashable, Sendable {
     /// Detected when end time is earlier than start time (e.g., 11 PM - 7 AM)
     var spansNextDay: Bool {
         switch self {
-        case .allDay:
+        case .allDay, .variable:
             return false
         case .scheduled(let from, let to):
             // If end hour < start hour, it spans to next day
@@ -111,7 +134,7 @@ enum ShiftDuration: Equatable, Hashable, Sendable {
     /// Returns nil for all-day shifts
     var durationInHours: Double? {
         switch self {
-        case .allDay:
+        case .allDay, .variable:
             return nil
         case .scheduled(let from, let to):
             let startMinutes = from.hour * 60 + from.minute
@@ -137,11 +160,13 @@ enum ShiftDuration: Equatable, Hashable, Sendable {
     }
 }
 
+
 // MARK: - Codable (nonisolated encoding/decoding)
 extension ShiftDuration: Codable {
     enum CodingKeys: String, CodingKey {
         case allDay
         case scheduled
+        case variable
     }
 
     enum ScheduledCodingKeys: String, CodingKey {
@@ -158,6 +183,9 @@ extension ShiftDuration: Codable {
             var nestedContainer = container.nestedContainer(keyedBy: ScheduledCodingKeys.self, forKey: .scheduled)
             try nestedContainer.encode(from, forKey: .from)
             try nestedContainer.encode(to, forKey: .to)
+        case .variable:
+            var unkeyedContainer = container.nestedUnkeyedContainer(forKey: .variable)
+            try unkeyedContainer.encodeNil()
         }
     }
 
@@ -170,6 +198,8 @@ extension ShiftDuration: Codable {
             let from = try nestedContainer.decode(HourMinuteTime.self, forKey: .from)
             let to = try nestedContainer.decode(HourMinuteTime.self, forKey: .to)
             self = .scheduled(from: from, to: to)
+        } else if container.contains(.variable) {
+            self = .variable
         } else {
             throw DecodingError.dataCorrupted(
                 DecodingError.Context(

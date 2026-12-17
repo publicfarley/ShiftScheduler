@@ -9,15 +9,22 @@ struct ShiftDraft: Equatable, Sendable {
     var notes: String
     var isSickDay: Bool
     var sickReason: String?
+    /// A Project shift's own times. Nil when not set (or the shift has fixed times).
+    var startTime: HourMinuteTime?
+    var endTime: HourMinuteTime?
 
     init(shift: ScheduledShift) {
         notes = shift.notes ?? ""
         isSickDay = shift.isSickDay
         sickReason = shift.reason
+        let times = shift.hasCustomTimes ? shift.shiftType?.duration.times : nil
+        startTime = times?.from
+        endTime = times?.to
     }
 
     /// A single write needed to bring a saved shift in line with the draft
     enum Change: Equatable, Sendable {
+        case updateTimes(start: HourMinuteTime, end: HourMinuteTime)
         case markSick(reason: String?)
         case unmarkSick
         case updateNotes(String)
@@ -27,6 +34,14 @@ struct ShiftDraft: Equatable, Sendable {
     /// Empty when the draft matches the saved shift.
     func changes(from shift: ScheduledShift) -> [Change] {
         var result: [Change] = []
+
+        // Times change only once both are picked, and only on a Project shift
+        if shift.canEditTimes, let startTime, let endTime, startTime != endTime {
+            let saved = shift.hasCustomTimes ? shift.shiftType?.duration.times : nil
+            if saved?.from != startTime || saved?.to != endTime {
+                result.append(.updateTimes(start: startTime, end: endTime))
+            }
+        }
 
         if isSickDay != shift.isSickDay {
             result.append(isSickDay ? .markSick(reason: sickReason) : .unmarkSick)

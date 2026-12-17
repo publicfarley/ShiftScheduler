@@ -224,6 +224,9 @@ struct ShiftChangeSheet: View {
 
     @State private var selectedShiftType: ShiftType?
     @State private var reason: String = ""
+    /// Times for a Project shift type being switched to. Blank until picked.
+    @State private var projectStart: HourMinuteTime?
+    @State private var projectEnd: HourMinuteTime?
     @State private var showConfirmation = false
     @State private var isProcessing = false
     @State private var errorMessage: String?
@@ -246,6 +249,16 @@ struct ShiftChangeSheet: View {
     /// Get available shift types excluding current shift
     private var availableShiftTypes: [ShiftType] {
         store.state.shiftTypes.shiftTypes.filter { $0.id != currentShift.shiftType?.id }
+    }
+
+    /// The shift type to switch to: a Project type with the picked times applied.
+    /// Nil until a type is chosen and, for a Project type, both times are picked.
+    private var shiftTypeToSwitchTo: ShiftType? {
+        guard let selectedShiftType else { return nil }
+        guard selectedShiftType.hasVariableTimes else { return selectedShiftType }
+        guard ShiftTimesSummary.isComplete(start: projectStart, end: projectEnd),
+              let projectStart, let projectEnd else { return nil }
+        return selectedShiftType.withTimes(from: projectStart, to: projectEnd)
     }
 
     var body: some View {
@@ -455,8 +468,22 @@ struct ShiftChangeSheet: View {
                         }
                 }
 
+                // A Project shift type needs its times picked for this day
+                if let selected = selectedShiftType, selected.hasVariableTimes {
+                    ShiftTimesPicker(
+                        start: $projectStart,
+                        end: $projectEnd,
+                        accent: ShiftColorPalette.colorForShift(selected)
+                    )
+                    .padding(16)
+                    .background {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(.ultraThinMaterial)
+                    }
+                }
+
                 // Enhanced preview card for selected shift
-                if let selected = selectedShiftType {
+                if let selected = shiftTypeToSwitchTo ?? selectedShiftType {
                     ShiftDisplayCard(
                         shiftType: selected,
                         date: currentShift.date,
@@ -518,7 +545,7 @@ struct ShiftChangeSheet: View {
             title: "Switch Shift",
             icon: "arrow.triangle.2.circlepath",
             shiftType: selectedShiftType,
-            isEnabled: selectedShiftType != nil && !isProcessing,
+            isEnabled: shiftTypeToSwitchTo != nil && !isProcessing,
             isLoading: isProcessing,
             action: {
                 showConfirmation = true
@@ -578,7 +605,7 @@ struct ShiftChangeSheet: View {
     // MARK: - Actions
 
     private func performSwitch() async {
-        guard let newShiftType = selectedShiftType else { return }
+        guard let newShiftType = shiftTypeToSwitchTo else { return }
 
         isProcessing = true
         errorMessage = nil

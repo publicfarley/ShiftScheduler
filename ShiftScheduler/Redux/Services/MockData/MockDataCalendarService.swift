@@ -76,6 +76,10 @@ actor MockDataCalendarService: CalendarServiceProtocol {
         try await replaceShiftType(eventIdentifier: eventIdentifier, newShiftType: newShiftType, date: date)
     }
 
+    nonisolated func updateShiftTimes(eventIdentifier: String, from start: HourMinuteTime, to end: HourMinuteTime) async throws {
+        try await retimeShift(eventIdentifier: eventIdentifier, from: start, to: end)
+    }
+
     nonisolated func deleteShiftEvent(eventIdentifier: String) async throws {
         try await removeShift(eventIdentifier: eventIdentifier)
     }
@@ -193,6 +197,7 @@ actor MockDataCalendarService: CalendarServiceProtocol {
     // MARK: - Isolated implementation (writes)
 
     private func insertShift(date: Date, shiftType: ShiftType, notes: String?) async throws -> ScheduledShift {
+        try requireTimes(shiftType)
         let startDate = calendar.startOfDay(for: date)
         let candidate = await makeShift(
             id: UUID(),
@@ -228,6 +233,7 @@ actor MockDataCalendarService: CalendarServiceProtocol {
         guard let index = shifts.firstIndex(where: { $0.eventIdentifier == eventIdentifier }) else {
             throw CalendarServiceError.eventConversionFailed("Event with identifier \(eventIdentifier) not found")
         }
+        try requireTimes(newShiftType)
 
         let startDate = calendar.startOfDay(for: date)
         let existing = shifts[index]
@@ -250,6 +256,34 @@ actor MockDataCalendarService: CalendarServiceProtocol {
 
         shifts[index] = updated
         upsertShiftType(newShiftType)
+    }
+
+    private func retimeShift(eventIdentifier: String, from start: HourMinuteTime, to end: HourMinuteTime) async throws {
+        let index = try indexOfShift(eventIdentifier)
+        let existing = shifts[index]
+        guard let type = existing.shiftType, isVariableTimeType(type.id) else {
+            throw ScheduleError.invalidShiftData("Only a shift whose type has times set per shift can have its times changed")
+        }
+        let retimedType = type.withTimes(from: start, to: end)
+        try requireTimes(retimedType)
+
+        let startDate = calendar.startOfDay(for: existing.date)
+        let updated = await makeShift(
+            id: existing.id,
+            eventIdentifier: eventIdentifier,
+            shiftType: retimedType,
+            startDay: startDate,
+            notes: existing.notes,
+            isSickDay: existing.isSickDay,
+            reason: existing.reason
+        )
+
+        let others = shifts.enumerated().filter { $0.offset != index }.map { $0.element }
+        if let overlapping = await firstOverlap(of: updated, in: others) {
+            let titles = [overlapping.shiftType?.title].compactMap { $0 }
+            throw ScheduleError.overlappingShifts(date: startDate, existingShifts: titles)
+        }
+        shifts[index] = updated
     }
 
     private func removeShift(eventIdentifier: String) throws {
@@ -279,10 +313,15 @@ actor MockDataCalendarService: CalendarServiceProtocol {
         for index in shifts.indices {
             let shift = shifts[index]
             guard shift.shiftType?.id == shiftType.id else { continue }
+            // A variable-time type keeps each shift's own times
+            var cascaded = shiftType
+            if shiftType.hasVariableTimes, let times = shift.shiftType?.duration.times {
+                cascaded = shiftType.withTimes(from: times.from, to: times.to)
+            }
             shifts[index] = await makeShift(
                 id: shift.id,
                 eventIdentifier: shift.eventIdentifier,
-                shiftType: shiftType,
+                shiftType: cascaded,
                 startDay: calendar.startOfDay(for: shift.date),
                 notes: shift.notes,
                 isSickDay: shift.isSickDay,
@@ -314,7 +353,8 @@ actor MockDataCalendarService: CalendarServiceProtocol {
             endDate: shift.endDate,
             notes: normalized(notes),
             isSickDay: shift.isSickDay,
-            reason: shift.reason
+            reason: shift.reason,
+            hasCustomTimes: shift.hasCustomTimes
         )
     }
 
@@ -329,7 +369,8 @@ actor MockDataCalendarService: CalendarServiceProtocol {
             endDate: shift.endDate,
             notes: shift.notes,
             isSickDay: isSickDay,
-            reason: isSickDay ? normalized(reason) : nil
+            reason: isSickDay ? normalized(reason) : nil,
+            hasCustomTimes: shift.hasCustomTimes
         )
     }
 
@@ -342,8 +383,24 @@ actor MockDataCalendarService: CalendarServiceProtocol {
         return index
     }
 
+    /// A variable-time ("Project") shift type must be given its times before it is scheduled.
+    private func requireTimes(_ shiftType: ShiftType) throws {
+        if shiftType.hasVariableTimes {
+            throw ScheduleError.invalidShiftData("Choose a start and end time for \(shiftType.title)")
+        }
+        if let times = shiftType.duration.times, times.from.hour == times.to.hour, times.from.minute == times.to.minute {
+            throw ScheduleError.invalidShiftData("The start and end time cannot be the same")
+        }
+    }
+
+    private func isVariableTimeType(_ id: UUID) -> Bool {
+        shiftTypes.first(where: { $0.id == id })?.hasVariableTimes == true
+    }
+
     private func upsertShiftType(_ shiftType: ShiftType) {
         if let index = shiftTypes.firstIndex(where: { $0.id == shiftType.id }) {
+            // A scheduled Project shift carries its own times: keep the template variable
+            if shiftTypes[index].hasVariableTimes { return }
             shiftTypes[index] = shiftType
         } else {
             shiftTypes.append(shiftType)
@@ -376,7 +433,8 @@ actor MockDataCalendarService: CalendarServiceProtocol {
             endDate: endDay,
             notes: notes,
             isSickDay: isSickDay,
-            reason: reason
+            reason: reason,
+            hasCustomTimes: isVariableTimeType(shiftType.id) && shiftType.duration.times != nil
         )
     }
 
@@ -396,7 +454,8 @@ actor MockDataCalendarService: CalendarServiceProtocol {
             location: "\(type.location.name): \(address)",
             notes: shift.notes,
             isSickDay: shift.isSickDay,
-            reason: shift.reason
+            reason: shift.reason,
+            eventTimes: type.duration.times
         )
     }
 
@@ -410,7 +469,7 @@ actor MockDataCalendarService: CalendarServiceProtocol {
             return (startDay, nextDay)
         }
         switch duration {
-        case .allDay:
+        case .allDay, .variable:
             return (startDay, nextDay)
         case .scheduled(let from, let to):
             let start = calendar.date(bySettingHour: from.hour, minute: from.minute, second: 0, of: startDay) ?? startDay

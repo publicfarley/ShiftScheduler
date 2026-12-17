@@ -19,10 +19,23 @@ struct AddShiftModalView: View {
     @State private var selectedShiftType: ShiftType?
     @State private var notes: String = ""
     @State private var showDatePicker = false
+    /// A Project shift's own times, picked here. Blank until the user picks them.
+    @State private var projectStart: HourMinuteTime?
+    @State private var projectEnd: HourMinuteTime?
     @FocusState private var isNotesFocused: Bool
 
+    /// The shift type to schedule: a Project type with the picked times applied.
+    /// Nil until a type is chosen and, for a Project type, both times are picked.
+    private var shiftTypeToSchedule: ShiftType? {
+        guard let selectedShiftType else { return nil }
+        guard selectedShiftType.hasVariableTimes else { return selectedShiftType }
+        guard ShiftTimesSummary.isComplete(start: projectStart, end: projectEnd),
+              let projectStart, let projectEnd else { return nil }
+        return selectedShiftType.withTimes(from: projectStart, to: projectEnd)
+    }
+
     var isFormValid: Bool {
-        selectedShiftType != nil
+        shiftTypeToSchedule != nil
     }
 
     private var formattedDate: String {
@@ -293,8 +306,33 @@ struct AddShiftModalView: View {
                             )
                         }
 
+                        // MARK: - Project Times Card
+                        if let shiftType = selectedShiftType, shiftType.hasVariableTimes {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("\(shiftType.title) Times")
+                                    .font(.headline)
+                                    .foregroundStyle(.secondary)
+
+                                ShiftTimesPicker(
+                                    start: $projectStart,
+                                    end: $projectEnd,
+                                    accent: ShiftColorPalette.colorForShift(shiftType)
+                                )
+                                .padding(16)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .fill(.ultraThinMaterial)
+                                )
+
+                                Text("Pick when this one starts and ends. You can change the times later from the shift.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            .transition(.opacity)
+                        }
+
                         // MARK: - Shift Preview Card
-                        if let shiftType = selectedShiftType {
+                        if let shiftType = shiftTypeToSchedule ?? selectedShiftType {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text("Shift Preview")
                                     .font(.headline)
@@ -421,8 +459,8 @@ struct AddShiftModalView: View {
                                 )
                             }
                             .buttonStyle(PlainButtonStyle())
-                            .disabled(selectedShiftType == nil || store.state.schedule.isAddingShift)
-                            .opacity(selectedShiftType == nil ? 0.5 : 1.0)
+                            .disabled(!isFormValid || store.state.schedule.isAddingShift)
+                            .opacity(isFormValid ? 1.0 : 0.5)
                         }
                         .padding(.top, 8)
                     }
@@ -444,7 +482,7 @@ struct AddShiftModalView: View {
     }
 
     private func handleAddShift() {
-        guard let shiftType = selectedShiftType else { return }
+        guard let shiftType = shiftTypeToSchedule else { return }
 
         let finalNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
 

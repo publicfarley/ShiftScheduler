@@ -33,6 +33,9 @@ enum CalendarAudit {
         case notInExternal
         /// Chosen calendar uses a symbol with no matching shift type; no fix possible
         case unknownExternalSymbol(String)
+        /// The matching shift type has times set per shift (a Project type), which the
+        /// audit can't pick; no fix offered
+        case needsTimes(ShiftType)
     }
 
     struct Day: Equatable, Sendable, Identifiable {
@@ -162,6 +165,10 @@ enum CalendarAudit {
             return .unknownExternalSymbol(external)
         }
 
+        if target.hasVariableTimes {
+            return .needsTimes(target)
+        }
+
         guard let app else {
             return .differs(.create(target))
         }
@@ -197,6 +204,8 @@ extension CalendarAudit.Day {
             return "Not on the chosen calendar"
         case .unknownExternalSymbol(let symbol):
             return "No shift type with symbol \u{201C}\(symbol)\u{201D}"
+        case .needsTimes(let shiftType):
+            return "Add \(shiftType.title) from the Schedule tab to pick its times"
         }
     }
 }

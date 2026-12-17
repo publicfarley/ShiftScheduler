@@ -23,12 +23,20 @@ nonisolated enum AssistantFormatting {
         guard !newest.isEmpty else { return "The change log is empty." }
         return newest.map { entry in
             let day = ScheduleDigest.dayLabel(entry.scheduledShiftDate, calendar: calendar, locale: locale)
-            var line = "\(day): \(entry.changeType.rawValue) \(shiftChange(old: entry.oldShiftSnapshot?.title, new: entry.newShiftSnapshot?.title))"
+            var line = "\(day): \(entry.changeType.rawValue) \(shiftChange(entry))"
             if !entry.userDisplayName.isEmpty { line += " by \(entry.userDisplayName)" }
             if let reason = entry.reason, !reason.isEmpty { line += " (\(reason))" }
             return line
         }
         .joined(separator: "\n")
+    }
+
+    /// "Night → Day", or for a time change "Project 09:00–17:00 → 10:00–18:00".
+    private static func shiftChange(_ entry: ChangeLogEntry) -> String {
+        if case .timesChanged = entry.changeType, let old = entry.oldShiftSnapshot, let new = entry.newShiftSnapshot {
+            return "\(new.title) \(ScheduleDigest.hours(old.duration)) → \(ScheduleDigest.hours(new.duration))"
+        }
+        return shiftChange(old: entry.oldShiftSnapshot?.title, new: entry.newShiftSnapshot?.title)
     }
 
     private static func shiftChange(old: String?, new: String?) -> String {
@@ -52,9 +60,9 @@ nonisolated enum AssistantFormatting {
         case .delete(let shift, _):
             return "Delete \(shift.shiftType?.title ?? "the shift") on \(day(shift.date))"
         case .undo(let entry):
-            return "Undo: \(entry.changeType.rawValue) \(shiftChange(old: entry.oldShiftSnapshot?.title, new: entry.newShiftSnapshot?.title)) on \(day(entry.scheduledShiftDate))"
+            return "Undo: \(entry.changeType.rawValue) \(shiftChange(entry)) on \(day(entry.scheduledShiftDate))"
         case .redo(let entry):
-            return "Redo: \(entry.changeType.rawValue) \(shiftChange(old: entry.oldShiftSnapshot?.title, new: entry.newShiftSnapshot?.title)) on \(day(entry.scheduledShiftDate))"
+            return "Redo: \(entry.changeType.rawValue) \(shiftChange(entry)) on \(day(entry.scheduledShiftDate))"
         }
     }
 }

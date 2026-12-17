@@ -221,30 +221,43 @@ shift-scheduler schedule list --from today --to +60d --weekday sat --json
 #### `schedule add`
 
 ```
-shift-scheduler schedule add --date <date> --type <ref> [--notes <text>] [--json]
+shift-scheduler schedule add --date <date> --type <ref> [--notes <text>] \
+  [--start <HH:MM> --end <HH:MM>] [--json]
 ```
 
 Creates a calendar event for the given shift type on the given date and
 records a change-log entry (undoable). Prints the new event's EventKit
 identifier — capture this for later `edit`/`delete`/`switch` calls.
 
+A shift type with **times set per shift** (`timesSetPerShift: true` in
+`types list --json`, such as a Project type) has no fixed times: pass both
+`--start` and `--end` for this shift. An end earlier than the start ends the
+next day. Other shift types refuse `--start`/`--end`. Use `--notes` to tell
+projects apart.
+
 ```bash
 shift-scheduler schedule add --date tomorrow --type "Day Shift"
 shift-scheduler schedule add --date 2026-07-15 --type D --notes "Covering for Sam"
+shift-scheduler schedule add --date friday --type Project --start 09:30 --end 14:00 --notes "Alpha"
 ```
 
 #### `schedule edit`
 
 ```
 shift-scheduler schedule edit --event-id <id> --notes <text> [--json]
+shift-scheduler schedule edit --event-id <id> --start <HH:MM> --end <HH:MM> [--json]
 ```
 
-Replaces a shift's notes (pass `--notes ""` to clear them). To change the
-shift *type* instead, use `schedule switch`.
+`--notes` replaces a shift's notes (pass `--notes ""` to clear them).
+`--start`/`--end` change the times of a shift whose type has times set per
+shift (a Project shift), keeping its notes; the change is recorded in the
+change log as `Times Changed` and can be undone. Notes and times are changed
+in separate commands. To change the shift *type* instead, use `schedule switch`.
 
 ```bash
 shift-scheduler schedule edit --event-id <ID> --notes "Trade with Alex"
 shift-scheduler schedule edit --event-id <ID> --notes ""
+shift-scheduler schedule edit --event-id <ID> --start 10:00 --end 15:30
 ```
 
 #### `schedule delete`
@@ -265,11 +278,13 @@ shift-scheduler schedule delete --event-id <ID> --force --reason "Shift cancelle
 #### `schedule switch`
 
 ```
-shift-scheduler schedule switch --event-id <id> --to <ref> [--reason <text>] [--json]
+shift-scheduler schedule switch --event-id <id> --to <ref> [--reason <text>] \
+  [--start <HH:MM> --end <HH:MM>] [--json]
 ```
 
 Switches a scheduled shift to a different shift type, recording a
-before/after snapshot in the change log so it can be undone.
+before/after snapshot in the change log so it can be undone. Switching to a
+shift type with times set per shift needs `--start` and `--end`.
 
 ```bash
 shift-scheduler schedule switch --event-id <ID> --to "Night Shift"
@@ -293,15 +308,19 @@ shift-scheduler types list [--json]
 
 ```
 shift-scheduler types add --title <text> --symbol <text> --location <ref> \
-  [--description <text>] (--all-day | --start <HH:MM> --end <HH:MM>) [--json]
+  [--description <text>] \
+  (--all-day | --times-per-shift | --start <HH:MM> --end <HH:MM>) [--json]
 ```
 
-Provide either `--all-day` or **both** `--start` and `--end`. Overnight
-shifts (end time before start time) are supported.
+Provide `--all-day`, `--times-per-shift`, or **both** `--start` and `--end`.
+Overnight shifts (end time before start time) are supported.
+`--times-per-shift` makes a Project-style type: each scheduled shift gets its
+own times (see `schedule add`).
 
 ```bash
 shift-scheduler types add --title "Day Shift" --symbol D --location "Downtown" --start 07:00 --end 15:00
 shift-scheduler types add --title "On Call" --symbol OC --location "Downtown" --all-day
+shift-scheduler types add --title "Project" --symbol P --location "Downtown" --times-per-shift
 ```
 
 #### `types edit`
@@ -309,7 +328,7 @@ shift-scheduler types add --title "On Call" --symbol OC --location "Downtown" --
 ```
 shift-scheduler types edit --id <ref> [--title <text>] [--symbol <text>] \
   [--description <text>] [--location <ref>] \
-  (--all-day | --start <HH:MM> --end <HH:MM>) [--json]
+  (--all-day | --times-per-shift | --start <HH:MM> --end <HH:MM>) [--json]
 ```
 
 Only the fields you provide change. Existing calendar events using this type
@@ -495,7 +514,7 @@ shift-scheduler redo [--json]
 ```
 
 Undo/redo the most recent `schedule add` / `schedule delete` /
-`schedule switch` operation, using snapshots recorded in the change log.
+`schedule switch` / `schedule edit --start --end` operation, using snapshots recorded in the change log.
 `undo` moves the operation onto the redo stack; `redo` re-applies it. Both
 report `nothingToUndo` / `nothingToRedo` (exit `1`) when their stack is
 empty — this check happens *before* the calendar-authorization check, so an
@@ -625,7 +644,7 @@ contract rather than parsing human-readable text:
     are the recommended integration surface.
 
     - `LocationDTO`: `id, name, address`
-    - `ShiftTypeDTO`: `id, symbol, title, description, allDay, startTime, endTime, location`
+    - `ShiftTypeDTO`: `id, symbol, title, description, allDay, timesSetPerShift, startTime, endTime, location` (on a Project shift, `startTime`/`endTime` are that shift's own times)
     - `ShiftDTO`: `eventId, date, endDate, shiftType, notes, sickDay, sickReason`
     - `ChangeLogEntryDTO`: `id, timestamp, user, changeType, shiftDate, from, to, reason`
     - `ProfileDTO`: `userId, displayName, retentionPolicy, autoPurgeEnabled, lastPurgeDate`

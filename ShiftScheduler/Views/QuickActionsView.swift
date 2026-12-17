@@ -16,6 +16,7 @@ struct QuickActionsView: View {
     @State private var showDeleteConfirmation = false
     @State private var showEditNotesSheet = false
     @State private var showMarkAsSickSheet = false
+    @State private var showEditTimesSheet = false
     /// Schedule tab only: the Today tab presents its own switch sheet from TodayView
     @State private var showScheduleSwitchSheet = false
 
@@ -134,6 +135,33 @@ struct QuickActionsView: View {
                     .cornerRadius(10)
                 }
 
+                // Edit Times Button: only for a Project shift, whose times are its own
+                if shift.canEditTimes {
+                    Button(action: {
+                        showEditTimesSheet = true
+                    }) {
+                        VStack(spacing: 4) {
+                            Image(systemName: "clock")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text("Times")
+                                .font(.caption)
+                                .fontWeight(.semibold)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.vertical, 9)
+                        .background(
+                            LinearGradient(
+                                colors: [Color.teal.opacity(0.8), Color.teal.opacity(0.6)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .foregroundColor(.white)
+                        .cornerRadius(10)
+                    }
+                    .accessibilityLabel("Edit times")
+                }
+
                 // Mark as Sick / Not Sick Button
                 // When the day is marked sick, this button reverts it back to the
                 // originally scheduled shift (the shift type is kept on the event,
@@ -223,6 +251,9 @@ struct QuickActionsView: View {
             EditNotesSheetView(isPresented: $showEditNotesSheet, shift: shift) { notes in
                 saveNotes(notes)
             }
+        }
+        .sheet(isPresented: $showEditTimesSheet) {
+            EditShiftTimesSheet(shift: shift)
         }
         .sheet(isPresented: $showMarkAsSickSheet) {
             switch feature {

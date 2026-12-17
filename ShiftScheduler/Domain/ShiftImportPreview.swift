@@ -8,6 +8,9 @@ struct ShiftImportPreview: Equatable, Sendable {
         case skipped
         case unknownSymbol(String)
         case conflict(ShiftType, existingEventIdentifier: String)
+        /// A shift type with times set per shift (a Project type): not imported,
+        /// because the import has no times to give it
+        case needsTimes(ShiftType)
     }
 
     struct Day: Equatable, Sendable {
@@ -56,6 +59,10 @@ struct ShiftImportPreview: Equatable, Sendable {
 
             guard let shiftType = symbolLookup[entry.symbol.lowercased()] else {
                 return Day(date: entry.date, symbol: entry.symbol, status: .unknownSymbol(entry.symbol))
+            }
+
+            if shiftType.hasVariableTimes {
+                return Day(date: entry.date, symbol: entry.symbol, status: .needsTimes(shiftType))
             }
 
             if let existing = existingShifts.first(where: { $0.occursOn(date: entry.date) }) {

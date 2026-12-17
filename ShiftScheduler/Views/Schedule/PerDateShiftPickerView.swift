@@ -21,7 +21,8 @@ struct PerDateShiftPickerView: View {
                     DateShiftPickerRow(
                         date: date,
                         assignedShiftType: store.state.schedule.dateShiftAssignments[date],
-                        availableShiftTypes: store.state.shiftTypes.shiftTypes,
+                        // Project shifts need their own times, so they are added one at a time
+                        availableShiftTypes: store.state.shiftTypes.shiftTypes.filter { !$0.hasVariableTimes },
                         onShiftSelected: { shiftType in
                             Task {
                                 await store.dispatch(action: .schedule(.assignShiftToDate(date: date, shiftType: shiftType)))

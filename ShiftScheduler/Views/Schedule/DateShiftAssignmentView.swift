@@ -175,7 +175,8 @@ private struct AssignmentDetailsView: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
-                        ForEach(store.state.shiftTypes.shiftTypes, id: \.id) { shiftType in
+                        // Project shifts need their own times, so they are added one at a time
+                        ForEach(store.state.shiftTypes.shiftTypes.filter { !$0.hasVariableTimes }, id: \.id) { shiftType in
                             ShiftTypeButton(
                                 shiftType: shiftType,
                                 isSelected: selectedShiftType?.id == shiftType.id,

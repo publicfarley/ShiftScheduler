@@ -46,6 +46,27 @@ struct ShiftType: Identifiable, Equatable, Hashable, Sendable {
     var isAllDay: Bool {
         duration.isAllDay
     }
+
+    /// True for a shift type template whose times are chosen per shift
+    /// (the "Project" shift). Such a template must be given times with
+    /// `withTimes(from:to:)` before it is scheduled.
+    nonisolated var hasVariableTimes: Bool {
+        duration.isVariable
+    }
+
+    /// This shift type with the given start and end times. Used to schedule a
+    /// variable-time shift type, and to carry a scheduled shift's own times.
+    /// An end earlier than the start means the shift ends the next day.
+    nonisolated func withTimes(from start: HourMinuteTime, to end: HourMinuteTime) -> ShiftType {
+        ShiftType(
+            id: id,
+            symbol: symbol,
+            duration: .scheduled(from: start, to: end),
+            title: title,
+            description: shiftDescription,
+            location: location
+        )
+    }
 }
 
 // MARK: - Codable (nonisolated encoding/decoding)

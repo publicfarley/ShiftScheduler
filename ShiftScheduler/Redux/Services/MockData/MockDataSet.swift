@@ -123,7 +123,7 @@ struct MockDataSet: Equatable, Sendable {
             let start: Date
             let end: Date
             switch type.duration {
-            case .allDay:
+            case .allDay, .variable:
                 start = day
                 end = day
             case .scheduled(let from, let to):
