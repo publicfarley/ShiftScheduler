@@ -378,7 +378,11 @@ private struct TomorrowShiftSection: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("Shows the option to add a shift for tomorrow")
             } else {
-                CompactMultiShiftCarousel(shifts: tomorrowShifts)
+                CompactMultiShiftCarousel(shifts: tomorrowShifts, onShiftTapped: { shift in
+                    Task {
+                        await store.dispatch(action: .schedule(.shiftTapped(shift)))
+                    }
+                })
             }
 
             if showsQuickActions, let firstShift = tomorrowShifts.first {

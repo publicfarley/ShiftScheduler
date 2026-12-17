@@ -211,13 +211,20 @@ struct MultiShiftCarousel: View {
 
 struct CompactMultiShiftCarousel: View {
     let shifts: [ScheduledShift]
+    /// Called with the shift whose card was tapped
+    var onShiftTapped: ((ScheduledShift) -> Void)? = nil
+
+    private func tapHandler(for shift: ScheduledShift) -> (() -> Void)? {
+        onShiftTapped.map { handler in { handler(shift) } }
+    }
 
     var body: some View {
         if shifts.isEmpty {
             CompactHalfHeightShiftCard(shift: nil, onTap: nil)
         } else if shifts.count == 1 {
             // Single shift - display with full width
-            CompactHalfHeightShiftCard(shift: shifts[0], onTap: nil)
+            CompactHalfHeightShiftCard(shift: shifts[0], onTap: tapHandler(for: shifts[0]))
+                .accessibilityAddTraits(onShiftTapped == nil ? [] : .isButton)
         } else {
             // Multiple shifts - stack the compact cards vertically so each one
             // keeps its natural height and full width. A GeometryReader-based
@@ -225,7 +232,8 @@ struct CompactMultiShiftCarousel: View {
             // Today screen's vertical ScrollView, clipping the cards.
             VStack(spacing: 8) {
                 ForEach(shifts) { shift in
-                    CompactHalfHeightShiftCard(shift: shift, onTap: nil)
+                    CompactHalfHeightShiftCard(shift: shift, onTap: tapHandler(for: shift))
+                        .accessibilityAddTraits(onShiftTapped == nil ? [] : .isButton)
                 }
             }
         }
