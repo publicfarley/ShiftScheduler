@@ -10,6 +10,9 @@ struct ChangeLogEntry: Identifiable, Codable, Equatable, Sendable {
     let scheduledShiftDate: Date
     let oldShiftSnapshot: ShiftSnapshot?
     let newShiftSnapshot: ShiftSnapshot?
+    /// Where a `.dateChanged` shift moved to. Nil for every other change, and in
+    /// entries saved before date changes existed.
+    let newScheduledShiftDate: Date?
     let reason: String?
 
     init(
@@ -21,6 +24,7 @@ struct ChangeLogEntry: Identifiable, Codable, Equatable, Sendable {
         scheduledShiftDate: Date,
         oldShiftSnapshot: ShiftSnapshot? = nil,
         newShiftSnapshot: ShiftSnapshot? = nil,
+        newScheduledShiftDate: Date? = nil,
         reason: String? = nil
     ) {
         self.id = id
@@ -31,6 +35,7 @@ struct ChangeLogEntry: Identifiable, Codable, Equatable, Sendable {
         self.scheduledShiftDate = scheduledShiftDate
         self.oldShiftSnapshot = oldShiftSnapshot
         self.newShiftSnapshot = newShiftSnapshot
+        self.newScheduledShiftDate = newScheduledShiftDate
         self.reason = reason
     }
 }

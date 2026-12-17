@@ -12,6 +12,9 @@ enum ChangeType: String, Codable, Sendable, CaseIterable {
     /// A variable-time ("Project") shift's start or end time changed.
     /// Both snapshots are the same shift type, with the old and new times.
     case timesChanged = "Times Changed"
+    /// A shift moved to another date. The entry's `scheduledShiftDate` is the old
+    /// date and `newScheduledShiftDate` the new one; both snapshots are the same type.
+    case dateChanged = "Date Changed"
 
     var displayName: String {
         rawValue

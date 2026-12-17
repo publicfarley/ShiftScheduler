@@ -253,6 +253,12 @@ extension DryRunPreview {
         case .delete(let shift):
             effect = "Deletes calendar event \(shift.eventIdentifier) (\(label(shift.shiftType)))"
             before = .shift(ShiftDTO(shift))
+        case .move(let shift, let date):
+            effect = "Moves calendar event \(shift.eventIdentifier) (\(label(shift.shiftType))) from \(OutputFormatter.dayString(shift.date)) to \(OutputFormatter.dayString(date))"
+            before = .shift(ShiftDTO(shift))
+            if case .success(let moved) = ShiftMove.plan(shift, to: date, among: [shift]) {
+                after = .shift(ShiftDTO(moved))
+            }
         }
         let stackMove = plan.direction == .undo
             ? "Moves the change from the undo stack to the redo stack"

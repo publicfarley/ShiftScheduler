@@ -13,6 +13,8 @@ struct ShiftDetailsView: View {
     @State private var showEditNotesSheet = false
     @State private var showMarkAsSickSheet = false
     @State private var isSaving = false
+    /// Why the staged date change could not be saved (e.g. it overlaps another shift)
+    @State private var moveErrorMessage: String?
 
     /// Unsaved notes / sick edits. Nil until the user stages an edit; written on Done, dropped on Cancel.
     @State private var draft: ShiftDraft?
@@ -51,11 +53,28 @@ struct ShiftDetailsView: View {
                         await store.dispatch(action: .schedule(.unmarkShiftAsSick(saved)))
                     case .updateNotes(let notes):
                         await store.dispatch(action: .schedule(.updateShiftNotes(saved, notes: notes)))
+                    case .moveDate(let date):
+                        await store.dispatch(action: .schedule(.moveShiftDate(saved, to: date)))
+                        // Keep the sheet open so the user can pick another date
+                        if let error = store.state.schedule.currentError {
+                            moveErrorMessage = Self.moveFailureMessage(error)
+                            isSaving = false
+                            return
+                        }
                     }
                 }
             }
             await store.dispatch(action: .schedule(.shiftDetailDismissed))
         }
+    }
+
+    private static func moveFailureMessage(_ error: ScheduleError) -> String {
+        if case .overlappingShifts(let date, let titles) = error {
+            let day = date.formatted(date: .abbreviated, time: .omitted)
+            let names = titles.isEmpty ? "another shift" : titles.joined(separator: ", ")
+            return "It would overlap \(names) on \(day). Pick another date, or change that shift first."
+        }
+        return error.localizedDescription
     }
 
     private var shiftStatus: ShiftStatus {
@@ -81,11 +100,6 @@ struct ShiftDetailsView: View {
         guard let shift = shift,
               let shiftType = shift.shiftType else { return .blue }
         return ShiftColorPalette.colorForShift(shiftType)
-    }
-
-    private var formattedDate: String {
-        guard let shift = shift else { return "" }
-        return shift.date.formatted(date: .abbreviated, time: .omitted)
     }
 
     private var formattedTime: String {
@@ -187,6 +201,14 @@ struct ShiftDetailsView: View {
         } message: {
             Text("This shift will be permanently deleted. This action cannot be undone.")
         }
+        .alert(
+            "Can't Move Shift",
+            isPresented: Binding(get: { moveErrorMessage != nil }, set: { if !$0 { moveErrorMessage = nil } })
+        ) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(moveErrorMessage ?? "")
+        }
     }
 
     // MARK: - Content Views
@@ -229,7 +251,7 @@ struct ShiftDetailsView: View {
                                     .font(.system(size: 24, weight: .bold))
                                     .foregroundColor(.primary)
 
-                                Text(formattedDate)
+                                Text(edited.date.formatted(date: .abbreviated, time: .omitted))
                                     .font(.subheadline)
                                     .foregroundColor(.secondary)
                             }
@@ -393,12 +415,34 @@ struct ShiftDetailsView: View {
                         Divider()
                     }
 
-                    DetailRow(
-                        icon: "calendar",
-                        label: "Date",
-                        value: formattedDate,
-                        color: cardColor
-                    )
+                    // Date: staged like the other edits and saved on Done
+                    HStack(spacing: 12) {
+                        Image(systemName: "calendar")
+                            .font(.body)
+                            .foregroundColor(cardColor)
+                            .frame(width: 24)
+
+                        Text("Date")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .textCase(.uppercase)
+
+                        Spacer()
+
+                        DatePicker(
+                            "Date",
+                            selection: Binding(
+                                get: { currentDraft(for: currentShift).date },
+                                set: { newValue in stageEdit(for: currentShift) { $0.date = newValue } }
+                            ),
+                            displayedComponents: .date
+                        )
+                        .labelsHidden()
+                        .tint(cardColor)
+                        .disabled(isSaving)
+                        .accessibilityLabel("Shift date")
+                        .accessibilityHint("Moves the shift to another day when you tap Done")
+                    }
                 }
                 .padding(16)
                 .background(

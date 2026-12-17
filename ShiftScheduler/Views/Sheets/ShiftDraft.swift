@@ -12,8 +12,11 @@ struct ShiftDraft: Equatable, Sendable {
     /// A Project shift's own times. Nil when not set (or the shift has fixed times).
     var startTime: HourMinuteTime?
     var endTime: HourMinuteTime?
+    /// The day the shift starts on. Only the day counts; the time of day is ignored.
+    var date: Date
 
     init(shift: ScheduledShift) {
+        date = shift.date
         notes = shift.notes ?? ""
         isSickDay = shift.isSickDay
         sickReason = shift.reason
@@ -28,6 +31,7 @@ struct ShiftDraft: Equatable, Sendable {
         case markSick(reason: String?)
         case unmarkSick
         case updateNotes(String)
+        case moveDate(to: Date)
     }
 
     /// The writes needed to turn `shift` into this draft, in the order they must run.
@@ -49,6 +53,11 @@ struct ShiftDraft: Equatable, Sendable {
 
         if notes != (shift.notes ?? "") {
             result.append(.updateNotes(notes))
+        }
+
+        // Last, so the edits above are written to the shift before it moves
+        if !Calendar.current.isDate(date, inSameDayAs: shift.date) {
+            result.append(.moveDate(to: Calendar.current.startOfDay(for: date)))
         }
 
         return result

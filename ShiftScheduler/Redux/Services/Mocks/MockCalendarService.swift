@@ -416,6 +416,32 @@ final class MockCalendarService: CalendarServiceProtocol {
         )
     }
 
+    private(set) var moveShiftCallCount = 0
+    private(set) var lastMoveShiftData: (eventIdentifier: String, date: Date)?
+
+    func moveShift(eventIdentifier: String, to date: Date) async throws {
+        moveShiftCallCount += 1
+        lastMoveShiftData = (eventIdentifier, date)
+        if shouldThrowError, let error = throwError {
+            throw error
+        }
+
+        guard mockIsAuthorized else {
+            throw CalendarServiceError.notAuthorized
+        }
+
+        guard let index = mockShifts.firstIndex(where: { $0.eventIdentifier == eventIdentifier }) else {
+            throw CalendarServiceError.eventConversionFailed("Event with identifier \(eventIdentifier) not found")
+        }
+
+        switch ShiftMove.plan(mockShifts[index], to: date, among: mockShifts) {
+        case .success(let moved):
+            mockShifts[index] = moved
+        case .failure(.overlapping(let day, let titles)):
+            throw ScheduleError.overlappingShifts(date: day, existingShifts: titles)
+        }
+    }
+
     private(set) var updateShiftTimesCallCount = 0
     private(set) var lastUpdateShiftTimesData: (eventIdentifier: String, start: HourMinuteTime, end: HourMinuteTime)?
 

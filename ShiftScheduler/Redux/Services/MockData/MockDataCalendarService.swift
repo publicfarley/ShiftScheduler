@@ -80,6 +80,10 @@ actor MockDataCalendarService: CalendarServiceProtocol {
         try await retimeShift(eventIdentifier: eventIdentifier, from: start, to: end)
     }
 
+    nonisolated func moveShift(eventIdentifier: String, to date: Date) async throws {
+        try await relocateShift(eventIdentifier: eventIdentifier, to: date)
+    }
+
     nonisolated func deleteShiftEvent(eventIdentifier: String) async throws {
         try await removeShift(eventIdentifier: eventIdentifier)
     }
@@ -284,6 +288,16 @@ actor MockDataCalendarService: CalendarServiceProtocol {
             throw ScheduleError.overlappingShifts(date: startDate, existingShifts: titles)
         }
         shifts[index] = updated
+    }
+
+    private func relocateShift(eventIdentifier: String, to date: Date) async throws {
+        let index = try indexOfShift(eventIdentifier)
+        switch await ShiftMove.plan(shifts[index], to: date, among: shifts, calendar: calendar) {
+        case .success(let moved):
+            shifts[index] = moved
+        case .failure(.overlapping(let day, let titles)):
+            throw ScheduleError.overlappingShifts(date: day, existingShifts: titles)
+        }
     }
 
     private func removeShift(eventIdentifier: String) throws {

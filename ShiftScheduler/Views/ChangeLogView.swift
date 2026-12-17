@@ -176,6 +176,7 @@ struct EnhancedChangeLogCard: View {
         case .markedAsSick: return .orange
         case .unmarkedAsSick: return .blue
         case .timesChanged: return .teal
+        case .dateChanged: return .indigo
         }
     }
 
@@ -189,6 +190,7 @@ struct EnhancedChangeLogCard: View {
         case .markedAsSick: return "thermometer.medium"
         case .unmarkedAsSick: return "thermometer.medium.slash"
         case .timesChanged: return "clock.arrow.2.circlepath"
+        case .dateChanged: return "calendar.badge.clock"
         }
     }
 
@@ -301,6 +303,21 @@ struct EnhancedChangeLogCard: View {
             if let oldSnapshot = entry.oldShiftSnapshot,
                let newSnapshot = entry.newShiftSnapshot {
                 ShiftComparisonView(oldShift: oldSnapshot, newShift: newSnapshot)
+            }
+
+        case .dateChanged:
+            VStack(alignment: .leading, spacing: 8) {
+                if let snapshot = entry.newShiftSnapshot ?? entry.oldShiftSnapshot {
+                    CreatedShiftView(shift: snapshot)
+                }
+                if let newDate = entry.newScheduledShiftDate {
+                    Label(
+                        "Moved from \(entry.scheduledShiftDate.formatted(date: .abbreviated, time: .omitted)) to \(newDate.formatted(date: .abbreviated, time: .omitted))",
+                        systemImage: "arrow.right.circle"
+                    )
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                }
             }
 
         case .deleted:

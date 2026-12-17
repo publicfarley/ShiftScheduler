@@ -628,61 +628,12 @@ struct ScheduleView: View {
                 )
                 .padding(.horizontal, cardHorizontalPadding)
             } else {
-                // No filter - standard "No shift scheduled" state matching TodayView
-                VStack(spacing: 8) {
-                    Image(systemName: "calendar.badge.exclamationmark")
-                        .font(.title2)
-                        .foregroundColor(.secondary)
-
-                    VStack(spacing: 2) {
-                        Text("No shift scheduled")
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.primary)
-
-                        Text("Add today's shift or enjoy your day off")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+                // No filter - standard "No shift scheduled" state, shared with Today's Tomorrow card
+                NoShiftScheduledCard(onAddShift: {
+                    Task {
+                        await store.dispatch(action: .schedule(.addShiftButtonTapped))
                     }
-
-                    Button(action: {
-                        Task {
-                            await store.dispatch(action: .schedule(.addShiftButtonTapped))
-                        }
-                    }) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 14))
-
-                            Text("Add Shift")
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .foregroundColor(.white)
-                        .background(
-                            LinearGradient(
-                                gradient: Gradient(colors: [.purple, .indigo]),
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .cornerRadius(6)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .padding(.horizontal, 12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color(.systemBackground))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(Color(.systemGray4), lineWidth: 2)
-                        )
-                        .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 2)
-                )
+                })
                 .padding(.horizontal, cardHorizontalPadding)
             }
 

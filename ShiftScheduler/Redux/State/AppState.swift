@@ -107,6 +107,9 @@ struct TodayState: Equatable {
     /// Sheet presentation for adding a new shift
     var showAddShiftSheet: Bool = false
 
+    /// Date the add-shift sheet opens on; nil means today
+    var addShiftDate: Date? = nil
+
     /// Current error for Add Shift operations
     var currentError: ScheduleError? = nil
 

@@ -192,8 +192,7 @@ func todayMiddleware(
 
     // MARK: - Add Shift
 
-    case .addShiftButtonTapped:
-        // logger.debug("Add shift button tapped")
+    case .addShiftButtonTapped, .addShiftTapped:
         // No middleware side effects - reducer handles sheet presentation
         break
 

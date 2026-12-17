@@ -975,6 +975,53 @@ func scheduleMiddleware(
     case .shiftTimesUpdated:
         // Handled by reducer (state update)
         break
+
+    // MARK: - Shift Date
+
+    case .moveShiftDate(let shift, let newDate):
+        logger.debug("Moving shift \(shift.eventIdentifier) to another date")
+        do {
+            guard let shiftType = shift.shiftType else { throw ScheduleError.shiftNotFound }
+
+            try await services.calendarService.moveShift(eventIdentifier: shift.eventIdentifier, to: newDate)
+
+            // Same shift type before and after; the dates carry the change
+            let snapshot = ShiftSnapshot(from: shiftType)
+            let entry = ChangeLogEntry(
+                id: UUID(),
+                timestamp: Date(),
+                userId: state.userProfile.userId,
+                userDisplayName: state.userProfile.displayName,
+                changeType: .dateChanged,
+                scheduledShiftDate: shift.date,
+                oldShiftSnapshot: snapshot,
+                newShiftSnapshot: snapshot,
+                newScheduledShiftDate: Calendar.current.startOfDay(for: newDate),
+                reason: shift.notes
+            )
+            try await services.persistenceService.addChangeLogEntry(entry)
+
+            var undoStack = state.schedule.undoStack
+            undoStack.append(entry)
+            try await services.persistenceService.saveUndoRedoStacks(
+                undo: undoStack,
+                redo: [] // Clear redo stack on new operation
+            )
+
+            await dispatch(.schedule(.shiftDateMoved(.success(entry))))
+
+            // Refresh everything that shows this shift
+            await dispatch(.schedule(.loadShiftsAroundMonth(state.schedule.displayedMonth, monthOffset: 6)))
+            await dispatch(.today(.loadShifts))
+            await dispatch(.changeLog(.loadChangeLogEntries))
+        } catch {
+            logger.error("Failed to move shift: \(error.localizedDescription)")
+            await dispatch(.schedule(.shiftDateMoved(.failure(error))))
+        }
+
+    case .shiftDateMoved:
+        // Handled by reducer (state update)
+        break
     }
 }
 

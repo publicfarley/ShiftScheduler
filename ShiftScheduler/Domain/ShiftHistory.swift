@@ -8,6 +8,8 @@ enum CalendarMutation: Sendable, Equatable {
     /// Gives a variable-time ("Project") shift new times, keeping its notes.
     case retime(shift: ScheduledShift, from: HourMinuteTime, to: HourMinuteTime)
     case delete(shift: ScheduledShift)
+    /// Moves a shift to another date, keeping everything else about it.
+    case move(shift: ScheduledShift, to: Date)
 }
 
 /// Pure rules that turn a change log entry into the calendar change that
@@ -53,7 +55,7 @@ enum ShiftHistory {
         let old = entry.oldShiftSnapshot
         let new = entry.newShiftSnapshot
 
-        func find(_ snapshot: ShiftSnapshot) -> Result<ScheduledShift, PlanError> {
+        func find(_ snapshot: ShiftSnapshot, on day: Date = day) -> Result<ScheduledShift, PlanError> {
             let candidates = shifts.filter {
                 calendar.isDate($0.date, inSameDayAs: day) && $0.shiftType?.id == snapshot.shiftTypeId
             }
@@ -84,6 +86,11 @@ enum ShiftHistory {
             let (current, target) = direction == .undo ? (new, old) : (old, new)
             guard let times = target.duration.times else { return .failure(.missingSnapshot) }
             return find(current).map { CalendarMutation.retime(shift: $0, from: times.from, to: times.to) }
+
+        case (.dateChanged, _):
+            guard let snapshot = new ?? old, let newDay = entry.newScheduledShiftDate else { return .failure(.missingSnapshot) }
+            let (from, to) = direction == .undo ? (newDay, day) : (day, newDay)
+            return find(snapshot, on: from).map { CalendarMutation.move(shift: $0, to: to) }
 
         default:
             return .failure(.notReversible(entry.changeType))

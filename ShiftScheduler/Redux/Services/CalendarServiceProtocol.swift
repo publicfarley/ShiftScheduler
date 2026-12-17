@@ -63,6 +63,10 @@ protocol CalendarServiceProtocol: Sendable {
     ///   ScheduleError.invalidShiftData if the shift's type has fixed times or the times are equal
     func updateShiftTimes(eventIdentifier: String, from start: HourMinuteTime, to end: HourMinuteTime) async throws -> Void
 
+    /// Move a shift to another date, keeping its type, times, notes and sick status.
+    /// - Throws: ScheduleError.overlappingShifts if it would overlap a shift on the new date
+    func moveShift(eventIdentifier: String, to date: Date) async throws -> Void
+
     /// Delete a shift event from the calendar
     /// - Parameter eventIdentifier: The EventKit event identifier of the shift to delete
     /// - Throws: ScheduleError if deletion fails
@@ -132,6 +136,8 @@ extension CalendarServiceProtocol {
             try await updateShiftTimes(eventIdentifier: shift.eventIdentifier, from: start, to: end)
         case .delete(let shift):
             try await deleteShiftEvent(eventIdentifier: shift.eventIdentifier)
+        case .move(let shift, let date):
+            try await moveShift(eventIdentifier: shift.eventIdentifier, to: date)
         }
     }
 
@@ -143,9 +149,12 @@ extension CalendarServiceProtocol {
         shiftTypes: [ShiftType]
     ) async throws -> Result<CalendarMutation, ShiftHistory.PlanError> {
         let calendar = Calendar.current
-        let day = calendar.startOfDay(for: entry.scheduledShiftDate)
-        let start = calendar.date(byAdding: .day, value: -1, to: day) ?? day
-        let end = calendar.date(byAdding: .day, value: 2, to: day) ?? day
+        // A date change touches two days; load around both
+        let days = [entry.scheduledShiftDate, entry.newScheduledShiftDate].compactMap { $0 }.map(calendar.startOfDay(for:))
+        let first = days.min() ?? calendar.startOfDay(for: entry.scheduledShiftDate)
+        let last = days.max() ?? first
+        let start = calendar.date(byAdding: .day, value: -1, to: first) ?? first
+        let end = calendar.date(byAdding: .day, value: 2, to: last) ?? last
         let shifts = try await loadShifts(from: start, to: end)
         return ShiftHistory.mutation(for: entry, direction: direction, shifts: shifts, shiftTypes: shiftTypes, calendar: calendar)
     }

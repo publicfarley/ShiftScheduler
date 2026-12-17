@@ -42,6 +42,9 @@ actor FakeCalendar: CalendarServiceProtocol {
     func deleteShiftEvent(eventIdentifier: String) async throws {
         writes.append("deleteShiftEvent \(eventIdentifier)")
     }
+    func moveShift(eventIdentifier: String, to date: Date) async throws {
+        writes.append("moveShift \(eventIdentifier)")
+    }
     func deleteMultipleShiftEvents(_ eventIdentifiers: [String]) async throws -> Int {
         writes.append("deleteMultipleShiftEvents")
         return eventIdentifiers.count

@@ -163,6 +163,9 @@ final class ShiftSwitchService: ShiftSwitchServiceProtocol {
         case .timesChanged:
             throw ShiftSwitchServiceError.undoFailed("Time changes are undone through the schedule's undo")
 
+        case .dateChanged:
+            throw ShiftSwitchServiceError.undoFailed("Date changes are undone through the schedule's undo")
+
         case .markedAsSick, .unmarkedAsSick:
             // Sick day marking doesn't need undo through shift switch service
             // The calendar service handles marking/unmarking directly
@@ -244,6 +247,9 @@ final class ShiftSwitchService: ShiftSwitchServiceProtocol {
 
         case .timesChanged:
             throw ShiftSwitchServiceError.redoFailed("Time changes are redone through the schedule's redo")
+
+        case .dateChanged:
+            throw ShiftSwitchServiceError.redoFailed("Date changes are redone through the schedule's redo")
 
         case .markedAsSick, .unmarkedAsSick:
             // Sick day marking doesn't need redo through shift switch service

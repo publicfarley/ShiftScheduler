@@ -225,11 +225,16 @@ func todayReducer(state: TodayState, action: TodayAction) -> TodayState {
     case .addShiftButtonTapped:
         state.showAddShiftSheet = true
 
+    case .addShiftTapped(let date):
+        state.addShiftDate = date
+        state.showAddShiftSheet = true
+
     case .addShiftSheetToggled(let show):
         state.showAddShiftSheet = show
 
     case .addShiftSheetDismissed:
         state.showAddShiftSheet = false
+        state.addShiftDate = nil
         state.currentError = nil
 
     // MARK: - Add Shift Operations
@@ -240,6 +245,7 @@ func todayReducer(state: TodayState, action: TodayAction) -> TodayState {
 
     case .addShiftResponse(.success):
         state.showAddShiftSheet = false
+        state.addShiftDate = nil
         state.currentError = nil
 
     case .addShiftResponse(.failure(let error)):
@@ -766,6 +772,21 @@ func scheduleReducer(state: ScheduleState, action: ScheduleAction) -> ScheduleSt
         state.redoStack.removeAll()
 
     case .shiftTimesUpdated(.failure(let error)):
+        state.isLoading = false
+        state.currentError = error as? ScheduleError ?? .unknown(error.localizedDescription)
+
+    case .moveShiftDate:
+        state.isLoading = true
+        state.currentError = nil
+
+    case .shiftDateMoved(.success(let entry)):
+        state.isLoading = false
+        state.successMessage = "Shift moved"
+        state.showSuccessToast = true
+        state.undoStack.append(entry)
+        state.redoStack.removeAll()
+
+    case .shiftDateMoved(.failure(let error)):
         state.isLoading = false
         state.currentError = error as? ScheduleError ?? .unknown(error.localizedDescription)
     }

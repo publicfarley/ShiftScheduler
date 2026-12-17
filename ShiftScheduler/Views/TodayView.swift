@@ -147,7 +147,7 @@ struct TodayView: View {
                         set: { _ in }
                     ),
                     availableShiftTypes: store.state.shiftTypes.shiftTypes,
-                    preselectedDate: Date(),
+                    preselectedDate: store.state.today.addShiftDate ?? Date(),
                     currentError: store.state.today.currentError,
                     onAddShift: { date, shiftType, notes in
                         await store.dispatch(action: .today(.addShift(date: date, shiftType: shiftType, notes: notes)))
@@ -334,14 +334,15 @@ private struct TodayShiftSection: View {
 
 private struct TomorrowShiftSection: View {
     @Environment(\.reduxStore) var store
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     /// Quick Actions start hidden; the header's Actions button reveals them.
     @State private var showsQuickActions = false
+    /// With no shift tomorrow, tapping the compact card swaps in the Add Shift card
+    @State private var showsAddShiftCard = false
 
     var body: some View {
-        let tomorrowShifts = store.state.today.scheduledShifts.filter { shift in
-            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
-            return shift.startsOn(date: tomorrow)
-        }
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date())) ?? Date()
+        let tomorrowShifts = store.state.today.scheduledShifts.filter { $0.startsOn(date: tomorrow) }
 
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
@@ -361,7 +362,24 @@ private struct TomorrowShiftSection: View {
                 }
             }
 
-            CompactMultiShiftCarousel(shifts: tomorrowShifts)
+            if tomorrowShifts.isEmpty && showsAddShiftCard {
+                NoShiftScheduledCard(onAddShift: {
+                    Task {
+                        await store.dispatch(action: .today(.addShiftTapped(for: tomorrow)))
+                    }
+                })
+                .transition(.opacity)
+            } else if tomorrowShifts.isEmpty {
+                CompactHalfHeightShiftCard(shift: nil, onTap: {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8)) {
+                        showsAddShiftCard = true
+                    }
+                })
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Shows the option to add a shift for tomorrow")
+            } else {
+                CompactMultiShiftCarousel(shifts: tomorrowShifts)
+            }
 
             if showsQuickActions, let firstShift = tomorrowShifts.first {
                 QuickActionsView(shift: firstShift, showsTitle: false)
@@ -377,6 +395,26 @@ private struct WeekSummarySection: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Binding var cardOffsets: [Int: CGFloat]
     @Binding var cardOpacities: [Int: Double]
+    /// Shifts offered after tapping a card that stands for more than one shift
+    @State private var shiftChoices: [ScheduledShift] = []
+
+    private func showDetails(for shift: ScheduledShift) {
+        Task {
+            await store.dispatch(action: .schedule(.shiftTapped(shift)))
+        }
+    }
+
+    private func cardTapped(_ shifts: [ScheduledShift]) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        switch OutlookCardSelection(shifts: shifts) {
+        case .showDetails(let shift):
+            showDetails(for: shift)
+        case .chooseShift(let choices):
+            shiftChoices = choices
+        case .none:
+            break
+        }
+    }
 
     var body: some View {
         let today = Calendar.current.startOfDay(for: Date())
@@ -437,11 +475,7 @@ private struct WeekSummarySection: View {
                     HStack(spacing: 12) {
                         ForEach(Array(shiftTypeCounts.enumerated()), id: \.element.id) { index, typeCount in
                             Button(action: {
-                                Task {
-                                    await store.dispatch(action: .schedule(.filterShiftTypeChanged(typeCount.shiftType)))
-                                    await store.dispatch(action: .appLifecycle(.tabSelected(.schedule)))
-                                }
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                cardTapped(weekShifts.filter { $0.shiftType?.id == typeCount.shiftType.id })
                             }) {
                                 ShiftTypeCountCard(
                                     shiftType: typeCount.shiftType,
@@ -450,10 +484,25 @@ private struct WeekSummarySection: View {
                                 )
                             }
                             .buttonStyle(PlainButtonStyle())
+                            .accessibilityHint(typeCount.count == 1 ? "Shows this shift's details" : "Choose a shift to see its details")
                             .offset(x: cardOffsets[index] ?? 200)
                             .opacity(cardOpacities[index] ?? 0)
                         }
                     }
+                }
+                .confirmationDialog(
+                    shiftChoices.first?.shiftType?.title ?? "Choose a Shift",
+                    isPresented: Binding(get: { !shiftChoices.isEmpty }, set: { if !$0 { shiftChoices = [] } }),
+                    titleVisibility: .visible
+                ) {
+                    ForEach(shiftChoices) { shift in
+                        Button(shift.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())) {
+                            showDetails(for: shift)
+                        }
+                    }
+                    Button("Cancel", role: .cancel) { }
+                } message: {
+                    Text("Pick a shift to see its details")
                 }
                 .onAppear {
                     for (index, _) in shiftTypeCounts.enumerated() {

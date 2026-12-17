@@ -421,6 +421,52 @@ final class CalendarService: CalendarServiceProtocol, @unchecked Sendable {
         }
     }
 
+    func moveShift(eventIdentifier: String, to date: Date) async throws {
+        logger.debug("Moving shift event \(eventIdentifier)")
+
+        guard try await isCalendarAuthorized() else {
+            throw CalendarServiceError.notAuthorized
+        }
+
+        guard let event = eventStore.event(withIdentifier: eventIdentifier) else {
+            throw CalendarServiceError.eventConversionFailed("Event with identifier \(eventIdentifier) not found")
+        }
+
+        let calendar = Calendar.current
+        let oldDay = calendar.startOfDay(for: event.startDate)
+        let newDay = calendar.startOfDay(for: date)
+        guard let dayOffset = calendar.dateComponents([.day], from: oldDay, to: newDay).day, dayOffset != 0 else {
+            return
+        }
+
+        // Shifts around the old day (to find this one) and the new day (to check overlaps)
+        let rangeStart = calendar.date(byAdding: .day, value: -1, to: min(oldDay, newDay)) ?? oldDay
+        let rangeEnd = calendar.date(byAdding: .day, value: 2, to: max(oldDay, newDay)) ?? newDay
+        let existingShifts = try await loadShifts(from: rangeStart, to: rangeEnd)
+
+        guard let current = existingShifts.first(where: { $0.eventIdentifier == eventIdentifier }) else {
+            throw ScheduleError.shiftNotFound
+        }
+        if case .failure(.overlapping(let day, let titles)) = ShiftMove.plan(current, to: newDay, among: existingShifts, calendar: calendar) {
+            throw ScheduleError.overlappingShifts(date: day, existingShifts: titles)
+        }
+
+        // Whole days, so wall-clock times, all-day status and overnight spans stay the same
+        guard let newStart = calendar.date(byAdding: .day, value: dayOffset, to: event.startDate),
+              let newEnd = calendar.date(byAdding: .day, value: dayOffset, to: event.endDate) else {
+            throw ScheduleError.invalidShiftData("Could not work out the new date")
+        }
+        event.startDate = newStart
+        event.endDate = newEnd
+
+        do {
+            try eventStore.save(event, span: .thisEvent)
+            logger.debug("Moved shift event \(eventIdentifier) by \(dayOffset) day(s)")
+        } catch {
+            throw CalendarServiceError.eventConversionFailed("Failed to save moved shift: \(error.localizedDescription)")
+        }
+    }
+
     func deleteShiftEvent(eventIdentifier: String) async throws {
         logger.debug("Deleting shift event with identifier: \(eventIdentifier)")
 

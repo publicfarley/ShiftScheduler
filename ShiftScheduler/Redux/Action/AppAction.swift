@@ -180,6 +180,9 @@ enum TodayAction: Equatable {
     /// User tapped add shift button
     case addShiftButtonTapped
 
+    /// User tapped Add Shift for a particular date (e.g. tomorrow)
+    case addShiftTapped(for: Date)
+
     /// Show/hide add shift sheet
     case addShiftSheetToggled(Bool)
 
@@ -258,6 +261,8 @@ enum TodayAction: Equatable {
         case (.shiftDeleted(.success), .shiftDeleted(.success)),
              (.shiftDeleted(.failure), .shiftDeleted(.failure)):
             return true
+        case let (.addShiftTapped(lhs), .addShiftTapped(rhs)):
+            return lhs == rhs
         case let (.addShift(dateL, typeL, notesL), .addShift(dateR, typeR, notesR)):
             return dateL == dateR && typeL.id == typeR.id && notesL == notesR
         case (.addShiftResponse(.success), .addShiftResponse(.success)),
@@ -431,6 +436,13 @@ enum ScheduleAction: Equatable {
     /// Handle update times result, with the change log entry pushed onto the undo stack
     case shiftTimesUpdated(Result<ChangeLogEntry, Error>)
 
+    /// Move a shift to another date. Blocked if it would overlap a shift there;
+    /// recorded in the change log and undo stack.
+    case moveShiftDate(ScheduledShift, to: Date)
+
+    /// Handle move result, with the change log entry pushed onto the undo stack
+    case shiftDateMoved(Result<ChangeLogEntry, Error>)
+
     // MARK: - Filter Actions
 
     /// Show/hide filter sheet
@@ -568,6 +580,11 @@ enum ScheduleAction: Equatable {
             return lhsShift.id == rhsShift.id && lhsStart == rhsStart && lhsEnd == rhsEnd
         case (.shiftTimesUpdated(.success), .shiftTimesUpdated(.success)),
              (.shiftTimesUpdated(.failure), .shiftTimesUpdated(.failure)):
+            return true
+        case let (.moveShiftDate(lhsShift, lhsDate), .moveShiftDate(rhsShift, rhsDate)):
+            return lhsShift.id == rhsShift.id && lhsDate == rhsDate
+        case (.shiftDateMoved(.success), .shiftDateMoved(.success)),
+             (.shiftDateMoved(.failure), .shiftDateMoved(.failure)):
             return true
         case let (.authorizationChecked(lhs), .authorizationChecked(rhs)):
             return lhs == rhs
