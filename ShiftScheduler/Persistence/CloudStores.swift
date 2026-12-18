@@ -6,6 +6,12 @@ nonisolated protocol ShiftTypeCloudStore: Sendable {
     func fetchAllShiftTypes() async throws -> [ShiftType]
     func saveShiftType(_ shiftType: ShiftType) async throws
     func deleteShiftType(id: UUID) async throws
+    /// Ids of shift types deleted on any device. See `TombstoneLedger`.
+    func fetchShiftTypeTombstones() async throws -> Set<UUID>
+    /// Records a deletion. Writing a tombstone that exists already succeeds.
+    func saveShiftTypeTombstone(id: UUID) async throws
+    /// Forgets a deletion. Removing a tombstone that does not exist succeeds.
+    func deleteShiftTypeTombstone(id: UUID) async throws
 }
 
 /// Where locations are synced in the cloud. `CloudKitManager` is the real one;
@@ -14,6 +20,12 @@ nonisolated protocol LocationCloudStore: Sendable {
     func fetchAllLocations() async throws -> [Location]
     func saveLocation(_ location: Location) async throws
     func deleteLocation(id: UUID) async throws
+    /// Ids of locations deleted on any device. See `TombstoneLedger`.
+    func fetchLocationTombstones() async throws -> Set<UUID>
+    /// Records a deletion. Writing a tombstone that exists already succeeds.
+    func saveLocationTombstone(id: UUID) async throws
+    /// Forgets a deletion. Removing a tombstone that does not exist succeeds.
+    func deleteLocationTombstone(id: UUID) async throws
 }
 
 extension CloudKitManager: ShiftTypeCloudStore, LocationCloudStore {}

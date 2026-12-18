@@ -58,6 +58,29 @@ ShiftScheduler uses CloudKit Public Database to sync shift types and locations a
 
 5. Click **Save**
 
+### 3a. Create Tombstone Record Type
+
+A tombstone records that a shift type or location was deleted, so every device
+drops it on its next sync instead of merging it back in. Without this record
+type, deletes still work on the device that made them, but other devices keep
+their copies.
+
+1. Navigate to: **Schema → Record Types**
+2. Click: **Add Record Type** (+)
+3. Record Type Name: `Tombstone`
+4. Add the following fields:
+
+| Field Name | Type | Indexed | Sortable | Notes |
+|------------|------|---------|----------|-------|
+| `kind` | String | ✅ QUERYABLE | - | `ShiftType` or `Location` |
+| `deletedID` | String | - | - | UUID of the deleted record |
+| `deletedAt` | Date/Time | - | - | When it was deleted |
+
+5. Click **Save**
+
+Record names are `tombstone-<kind>-<UUID>`. Tombstones are never cleaned up, so a
+device that has been offline for months still learns of the deletion.
+
 ### 4. Verify Schema in Development
 
 1. Build and run ShiftScheduler on a simulator or development device

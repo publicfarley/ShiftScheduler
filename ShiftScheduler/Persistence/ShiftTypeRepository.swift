@@ -13,6 +13,7 @@ actor ShiftTypeRepository: Sendable {
     private let fileManager = FileManager.default
     internal let directoryURL: URL
     private let fileName = "shiftTypes.json"
+    private let tombstoneFileName = "shiftTypeTombstones.json"
     /// CloudKit in the app and CLI; tests inject a store that never reaches the cloud
     private let cloudStore: any ShiftTypeCloudStore
     /// CloudKit saves and deletes started by `save` and `delete`
@@ -74,9 +75,20 @@ actor ShiftTypeRepository: Sendable {
         // 1. Save to local JSON first (fast, reliable)
         try await saveLocal(shiftTypes)
 
+        // A deleted shift type saved again (undo, or an edit from a device that
+        // still had it) is wanted after all: lift its tombstone here and in the cloud
+        var ledger = try loadLedger()
+        ledger.recordResave(of: shiftType.id)
+        try saveLedger(ledger)
+
         // 2. Sync to CloudKit (async, may fail if offline)
         startCloudWrite { repository in
             await repository.syncOneToCloudKit(shiftType)
+        }
+        if ledger.pendingRemovals.contains(shiftType.id) {
+            startCloudWrite { repository in
+                await repository.removeTombstoneFromCloudKit(shiftType.id)
+            }
         }
     }
 
@@ -97,9 +109,7 @@ actor ShiftTypeRepository: Sendable {
     /// Unlike the background sync, this reports failures to the caller.
     /// - Returns: The number of records CloudKit returned.
     func pullFromCloudKit() async throws -> Int {
-        let cloud = try await cloudStore.fetchAllShiftTypes()
-        try await mergeFromCloud(cloud)
-        return cloud.count
+        try await syncWithCloudKit()
     }
 
     /// Delete a shift type
@@ -107,12 +117,19 @@ actor ShiftTypeRepository: Sendable {
         var shiftTypes = try fetchLocal()
         shiftTypes.removeAll { $0.id == id }
 
-        // 1. Delete from local JSON first
+        // 1. Delete from local JSON first, remembering the deletion so that a
+        //    sync does not merge the record back in from CloudKit
+        var ledger = try loadLedger()
+        ledger.recordDeletion(of: id)
+        try saveLedger(ledger)
         try await saveLocal(shiftTypes)
 
-        // 2. Delete from CloudKit
+        // 2. Delete from CloudKit, and tell other devices through a tombstone
         startCloudWrite { repository in
             await repository.deleteOneFromCloudKit(id)
+        }
+        startCloudWrite { repository in
+            await repository.uploadTombstoneToCloudKit(id)
         }
     }
 
@@ -122,6 +139,76 @@ actor ShiftTypeRepository: Sendable {
         let fileURL = directoryURL.appendingPathComponent(fileName)
         let data = try JSONEncoder().encode(shiftTypes)
         try data.write(to: fileURL, options: .atomic)
+    }
+
+    // MARK: - Tombstones
+
+    private func loadLedger() throws -> TombstoneLedger {
+        try TombstoneLedger.load(from: directoryURL.appendingPathComponent(tombstoneFileName))
+    }
+
+    private func saveLedger(_ ledger: TombstoneLedger) throws {
+        try ensureDirectory()
+        try ledger.write(to: directoryURL.appendingPathComponent(tombstoneFileName))
+    }
+
+    /// Writes a deletion's tombstone to CloudKit. On failure the ledger keeps it
+    /// pending, and the next sync tries again.
+    private func uploadTombstoneToCloudKit(_ id: UUID) async -> CloudWriteFailure? {
+        do {
+            try await cloudStore.saveShiftTypeTombstone(id: id)
+            var ledger = try loadLedger()
+            ledger.markUploaded(id)
+            try saveLedger(ledger)
+            return nil
+        } catch {
+            logger.warning("Failed to write ShiftType tombstone to CloudKit: \(error.localizedDescription)")
+            return CloudWriteFailure(action: "Record deletion of shift type \(id.uuidString)", message: error.localizedDescription)
+        }
+    }
+
+    /// Removes the tombstone of a shift type that was saved again. On failure the
+    /// ledger keeps the removal pending, and the next sync tries again.
+    private func removeTombstoneFromCloudKit(_ id: UUID) async -> CloudWriteFailure? {
+        do {
+            try await cloudStore.deleteShiftTypeTombstone(id: id)
+            var ledger = try loadLedger()
+            ledger.markRemoved(id)
+            try saveLedger(ledger)
+            return nil
+        } catch {
+            logger.warning("Failed to remove ShiftType tombstone from CloudKit: \(error.localizedDescription)")
+            return CloudWriteFailure(action: "Restore shift type \(id.uuidString)", message: error.localizedDescription)
+        }
+    }
+
+    /// Retries tombstone writes that failed earlier, then fetches records and
+    /// tombstones and merges them into the local file.
+    /// - Returns: The number of records CloudKit returned.
+    private func syncWithCloudKit() async throws -> Int {
+        let pending = try loadLedger()
+        for id in pending.pendingUploads {
+            _ = await uploadTombstoneToCloudKit(id)
+        }
+        for id in pending.pendingRemovals {
+            _ = await removeTombstoneFromCloudKit(id)
+        }
+
+        let cloudShiftTypes = try await cloudStore.fetchAllShiftTypes()
+        let cloudTombstones: Set<UUID>
+        do {
+            cloudTombstones = try await cloudStore.fetchShiftTypeTombstones()
+        } catch {
+            // Local deletions still apply; e.g. the Tombstone record type is not deployed yet
+            logger.warning("Failed to fetch ShiftType tombstones from CloudKit: \(error.localizedDescription)")
+            cloudTombstones = []
+        }
+
+        var ledger = try loadLedger()
+        ledger.absorbCloudTombstones(cloudTombstones)
+        try saveLedger(ledger)
+        try await mergeFromCloud(cloudShiftTypes, hiding: ledger.hiddenIds)
+        return cloudShiftTypes.count
     }
 
     // MARK: - CloudKit Sync
@@ -177,21 +264,24 @@ actor ShiftTypeRepository: Sendable {
     /// to decode, or a query is throttled. Writing that empty array straight to
     /// disk wipes the user's shift types and blanks every calendar view (see
     /// DATA_LOSS_INCIDENT_REPORT.md). Guard against it and union by id instead.
-    private func mergeFromCloud(_ cloudShiftTypes: [ShiftType]) async throws {
+    ///
+    /// Deleted shift types (`hiddenIds`) are left out of the cloud results and
+    /// removed from the local file, whichever device deleted them.
+    private func mergeFromCloud(_ cloudShiftTypes: [ShiftType], hiding hiddenIds: Set<UUID>) async throws {
         let local = try fetchLocal()
 
-        guard !cloudShiftTypes.isEmpty else {
-            if !local.isEmpty {
-                logger.warning("CloudKit returned 0 ShiftTypes but local cache has \(local.count); keeping local data")
-            }
-            return
+        if cloudShiftTypes.isEmpty, !local.isEmpty {
+            logger.warning("CloudKit returned 0 ShiftTypes but local cache has \(local.count); keeping local data")
         }
 
         // Union by id; CloudKit wins field-level conflicts. Local-only entries are
-        // preserved (no reliable tombstone/timestamp exists to detect deletions).
+        // preserved; only a tombstone removes a record.
         var merged: [UUID: ShiftType] = Dictionary(local.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for shiftType in cloudShiftTypes {
             merged[shiftType.id] = shiftType
+        }
+        for id in hiddenIds {
+            merged[id] = nil
         }
 
         let mergedList = Array(merged.values).sorted { $0.title < $1.title }
@@ -209,8 +299,7 @@ actor ShiftTypeRepository: Sendable {
     /// Sync all shift types from CloudKit to local cache
     private func syncFromCloudKit() async {
         do {
-            let cloudShiftTypes = try await cloudStore.fetchAllShiftTypes()
-            try await mergeFromCloud(cloudShiftTypes)
+            _ = try await syncWithCloudKit()
         } catch {
             logger.warning("Failed to sync ShiftTypes from CloudKit (offline?): \(error.localizedDescription)")
         }

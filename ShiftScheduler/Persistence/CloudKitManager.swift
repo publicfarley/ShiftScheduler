@@ -230,6 +230,73 @@ actor CloudKitManager: Sendable {
         }
     }
 
+    // MARK: - Tombstones
+
+    /// What a tombstone records the deletion of; stored in its `kind` field.
+    private enum TombstoneKind: String {
+        case shiftType = "ShiftType"
+        case location = "Location"
+    }
+
+    /// One record per deleted id. The record name is derived from the kind and id,
+    /// so writing the same deletion twice overwrites one record instead of adding one.
+    private func tombstoneRecordID(_ kind: TombstoneKind, _ id: UUID) -> CKRecord.ID {
+        CKRecord.ID(recordName: "tombstone-\(kind.rawValue)-\(id.uuidString)")
+    }
+
+    private func fetchTombstones(_ kind: TombstoneKind) async throws -> Set<UUID> {
+        _ = try await checkAccountStatus()
+        let query = CKQuery(recordType: "Tombstone", predicate: NSPredicate(format: "kind == %@", kind.rawValue))
+        do {
+            let results = try await publicDatabase.records(matching: query)
+            let ids = results.matchResults.compactMap { _, result -> UUID? in
+                guard case .success(let record) = result, let idString = record["deletedID"] as? String else { return nil }
+                return UUID(uuidString: idString)
+            }
+            return Set(ids)
+        } catch {
+            logger.error("Failed to fetch \(kind.rawValue) tombstones: \(error.localizedDescription)")
+            throw CloudKitError.fetchFailed(error.localizedDescription)
+        }
+    }
+
+    private func saveTombstone(_ kind: TombstoneKind, id: UUID) async throws {
+        _ = try await checkAccountStatus()
+        let record = CKRecord(recordType: "Tombstone", recordID: tombstoneRecordID(kind, id))
+        record["kind"] = kind.rawValue
+        record["deletedID"] = id.uuidString
+        record["deletedAt"] = Date()
+        do {
+            // .allKeys overwrites an existing tombstone instead of failing on it
+            let (saveResults, _) = try await publicDatabase.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys)
+            for (_, result) in saveResults {
+                if case .failure(let error) = result { throw error }
+            }
+        } catch {
+            logger.error("Failed to save \(kind.rawValue) tombstone: \(error.localizedDescription)")
+            throw CloudKitError.saveFailed(error.localizedDescription)
+        }
+    }
+
+    private func deleteTombstone(_ kind: TombstoneKind, id: UUID) async throws {
+        _ = try await checkAccountStatus()
+        do {
+            _ = try await publicDatabase.deleteRecord(withID: tombstoneRecordID(kind, id))
+        } catch let error as CKError where error.code == .unknownItem {
+            return  // Never written, or already removed
+        } catch {
+            logger.error("Failed to delete \(kind.rawValue) tombstone: \(error.localizedDescription)")
+            throw CloudKitError.deleteFailed(error.localizedDescription)
+        }
+    }
+
+    func fetchShiftTypeTombstones() async throws -> Set<UUID> { try await fetchTombstones(.shiftType) }
+    func saveShiftTypeTombstone(id: UUID) async throws { try await saveTombstone(.shiftType, id: id) }
+    func deleteShiftTypeTombstone(id: UUID) async throws { try await deleteTombstone(.shiftType, id: id) }
+    func fetchLocationTombstones() async throws -> Set<UUID> { try await fetchTombstones(.location) }
+    func saveLocationTombstone(id: UUID) async throws { try await saveTombstone(.location, id: id) }
+    func deleteLocationTombstone(id: UUID) async throws { try await deleteTombstone(.location, id: id) }
+
     // MARK: - Subscriptions
 
     /// Subscribe to ShiftType changes (for real-time updates)

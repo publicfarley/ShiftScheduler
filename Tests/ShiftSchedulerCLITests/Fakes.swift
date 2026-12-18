@@ -214,6 +214,13 @@ actor RecordingCloudStore: ShiftTypeCloudStore, LocationCloudStore {
     func fetchAllLocations() async throws -> [Location] { [] }
     func saveLocation(_ location: Location) async throws { calls.append(.saveLocation(location.id)) }
     func deleteLocation(id: UUID) async throws { calls.append(.deleteLocation(id)) }
+    // Tombstone writes are not recorded here; SyncingCloudStore covers them
+    func fetchShiftTypeTombstones() async throws -> Set<UUID> { [] }
+    func saveShiftTypeTombstone(id: UUID) async throws {}
+    func deleteShiftTypeTombstone(id: UUID) async throws {}
+    func fetchLocationTombstones() async throws -> Set<UUID> { [] }
+    func saveLocationTombstone(id: UUID) async throws {}
+    func deleteLocationTombstone(id: UUID) async throws {}
 }
 
 /// A cloud store whose every save and delete fails, as when iCloud is unreachable.
@@ -231,6 +238,83 @@ struct ThrowingCloudStore: ShiftTypeCloudStore, LocationCloudStore {
     func fetchAllLocations() async throws -> [Location] { [] }
     func saveLocation(_ location: Location) async throws { throw Failure(message: message) }
     func deleteLocation(id: UUID) async throws { throw Failure(message: message) }
+    func fetchShiftTypeTombstones() async throws -> Set<UUID> { [] }
+    func saveShiftTypeTombstone(id: UUID) async throws { throw Failure(message: message) }
+    func deleteShiftTypeTombstone(id: UUID) async throws { throw Failure(message: message) }
+    func fetchLocationTombstones() async throws -> Set<UUID> { [] }
+    func saveLocationTombstone(id: UUID) async throws { throw Failure(message: message) }
+    func deleteLocationTombstone(id: UUID) async throws { throw Failure(message: message) }
+}
+
+/// A cloud store holding records and tombstones, as another device left them.
+/// It records the tombstone writes it receives, and can fail the first few.
+actor SyncingCloudStore: ShiftTypeCloudStore, LocationCloudStore {
+    enum TombstoneCall: Hashable, Sendable {
+        case saveShiftType(UUID)
+        case deleteShiftType(UUID)
+        case saveLocation(UUID)
+        case deleteLocation(UUID)
+    }
+
+    struct Offline: LocalizedError {
+        var errorDescription: String? { "iCloud is offline" }
+    }
+
+    private let shiftTypes: [ShiftType]
+    private let locations: [Location]
+    private var shiftTypeTombstones: Set<UUID>
+    private var locationTombstones: Set<UUID>
+    private var tombstoneSavesToFail: Int
+    /// Tombstone writes that succeeded, in order.
+    private(set) var tombstoneCalls: [TombstoneCall] = []
+
+    init(
+        shiftTypes: [ShiftType] = [],
+        locations: [Location] = [],
+        shiftTypeTombstones: Set<UUID> = [],
+        locationTombstones: Set<UUID> = [],
+        failingTombstoneSaves: Int = 0
+    ) {
+        self.shiftTypes = shiftTypes
+        self.locations = locations
+        self.shiftTypeTombstones = shiftTypeTombstones
+        self.locationTombstones = locationTombstones
+        self.tombstoneSavesToFail = failingTombstoneSaves
+    }
+
+    private func failIfScheduled() throws {
+        guard tombstoneSavesToFail > 0 else { return }
+        tombstoneSavesToFail -= 1
+        throw Offline()
+    }
+
+    func fetchAllShiftTypes() async throws -> [ShiftType] { shiftTypes }
+    func saveShiftType(_ shiftType: ShiftType) async throws {}
+    func deleteShiftType(id: UUID) async throws {}
+    func fetchShiftTypeTombstones() async throws -> Set<UUID> { shiftTypeTombstones }
+    func saveShiftTypeTombstone(id: UUID) async throws {
+        try failIfScheduled()
+        shiftTypeTombstones.insert(id)
+        tombstoneCalls.append(.saveShiftType(id))
+    }
+    func deleteShiftTypeTombstone(id: UUID) async throws {
+        shiftTypeTombstones.remove(id)
+        tombstoneCalls.append(.deleteShiftType(id))
+    }
+
+    func fetchAllLocations() async throws -> [Location] { locations }
+    func saveLocation(_ location: Location) async throws {}
+    func deleteLocation(id: UUID) async throws {}
+    func fetchLocationTombstones() async throws -> Set<UUID> { locationTombstones }
+    func saveLocationTombstone(id: UUID) async throws {
+        try failIfScheduled()
+        locationTombstones.insert(id)
+        tombstoneCalls.append(.saveLocation(id))
+    }
+    func deleteLocationTombstone(id: UUID) async throws {
+        locationTombstones.remove(id)
+        tombstoneCalls.append(.deleteLocation(id))
+    }
 }
 
 /// A fresh, empty data directory under the system temporary directory.

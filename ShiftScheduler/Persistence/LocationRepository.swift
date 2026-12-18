@@ -13,6 +13,7 @@ actor LocationRepository: Sendable {
     private let fileManager = FileManager.default
     internal let directoryURL: URL
     private let fileName = "locations.json"
+    private let tombstoneFileName = "locationTombstones.json"
     /// CloudKit in the app and CLI; tests inject a store that never reaches the cloud
     private let cloudStore: any LocationCloudStore
     /// CloudKit saves and deletes started by `save` and `delete`
@@ -74,9 +75,19 @@ actor LocationRepository: Sendable {
         // 1. Save to local JSON first (fast, reliable)
         try await saveLocal(locations)
 
+        // A deleted location saved again is wanted after all: lift its tombstone
+        var ledger = try loadLedger()
+        ledger.recordResave(of: location.id)
+        try saveLedger(ledger)
+
         // 2. Sync to CloudKit (async, may fail if offline)
         startCloudWrite { repository in
             await repository.syncOneToCloudKit(location)
+        }
+        if ledger.pendingRemovals.contains(location.id) {
+            startCloudWrite { repository in
+                await repository.removeTombstoneFromCloudKit(location.id)
+            }
         }
     }
 
@@ -95,9 +106,7 @@ actor LocationRepository: Sendable {
     /// Pull locations from CloudKit into the local file and wait for the result.
     /// - Returns: The number of records CloudKit returned.
     func pullFromCloudKit() async throws -> Int {
-        let cloud = try await cloudStore.fetchAllLocations()
-        try await mergeFromCloud(cloud)
-        return cloud.count
+        try await syncWithCloudKit()
     }
 
     /// Delete a location
@@ -105,12 +114,19 @@ actor LocationRepository: Sendable {
         var locations = try fetchLocal()
         locations.removeAll { $0.id == id }
 
-        // 1. Delete from local JSON first
+        // 1. Delete from local JSON first, remembering the deletion so that a
+        //    sync does not merge the record back in from CloudKit
+        var ledger = try loadLedger()
+        ledger.recordDeletion(of: id)
+        try saveLedger(ledger)
         try await saveLocal(locations)
 
-        // 2. Delete from CloudKit
+        // 2. Delete from CloudKit, and tell other devices through a tombstone
         startCloudWrite { repository in
             await repository.deleteOneFromCloudKit(id)
+        }
+        startCloudWrite { repository in
+            await repository.uploadTombstoneToCloudKit(id)
         }
     }
 
@@ -120,6 +136,76 @@ actor LocationRepository: Sendable {
         let fileURL = directoryURL.appendingPathComponent(fileName)
         let data = try JSONEncoder().encode(locations)
         try data.write(to: fileURL, options: .atomic)
+    }
+
+    // MARK: - Tombstones
+
+    private func loadLedger() throws -> TombstoneLedger {
+        try TombstoneLedger.load(from: directoryURL.appendingPathComponent(tombstoneFileName))
+    }
+
+    private func saveLedger(_ ledger: TombstoneLedger) throws {
+        try ensureDirectory()
+        try ledger.write(to: directoryURL.appendingPathComponent(tombstoneFileName))
+    }
+
+    /// Writes a deletion's tombstone to CloudKit. On failure the ledger keeps it
+    /// pending, and the next sync tries again.
+    private func uploadTombstoneToCloudKit(_ id: UUID) async -> CloudWriteFailure? {
+        do {
+            try await cloudStore.saveLocationTombstone(id: id)
+            var ledger = try loadLedger()
+            ledger.markUploaded(id)
+            try saveLedger(ledger)
+            return nil
+        } catch {
+            logger.warning("Failed to write Location tombstone to CloudKit: \(error.localizedDescription)")
+            return CloudWriteFailure(action: "Record deletion of location \(id.uuidString)", message: error.localizedDescription)
+        }
+    }
+
+    /// Removes the tombstone of a location that was saved again. On failure the
+    /// ledger keeps the removal pending, and the next sync tries again.
+    private func removeTombstoneFromCloudKit(_ id: UUID) async -> CloudWriteFailure? {
+        do {
+            try await cloudStore.deleteLocationTombstone(id: id)
+            var ledger = try loadLedger()
+            ledger.markRemoved(id)
+            try saveLedger(ledger)
+            return nil
+        } catch {
+            logger.warning("Failed to remove Location tombstone from CloudKit: \(error.localizedDescription)")
+            return CloudWriteFailure(action: "Restore location \(id.uuidString)", message: error.localizedDescription)
+        }
+    }
+
+    /// Retries tombstone writes that failed earlier, then fetches records and
+    /// tombstones and merges them into the local file.
+    /// - Returns: The number of records CloudKit returned.
+    private func syncWithCloudKit() async throws -> Int {
+        let pending = try loadLedger()
+        for id in pending.pendingUploads {
+            _ = await uploadTombstoneToCloudKit(id)
+        }
+        for id in pending.pendingRemovals {
+            _ = await removeTombstoneFromCloudKit(id)
+        }
+
+        let cloudLocations = try await cloudStore.fetchAllLocations()
+        let cloudTombstones: Set<UUID>
+        do {
+            cloudTombstones = try await cloudStore.fetchLocationTombstones()
+        } catch {
+            // Local deletions still apply; e.g. the Tombstone record type is not deployed yet
+            logger.warning("Failed to fetch Location tombstones from CloudKit: \(error.localizedDescription)")
+            cloudTombstones = []
+        }
+
+        var ledger = try loadLedger()
+        ledger.absorbCloudTombstones(cloudTombstones)
+        try saveLedger(ledger)
+        try await mergeFromCloud(cloudLocations, hiding: ledger.hiddenIds)
+        return cloudLocations.count
     }
 
     // MARK: - CloudKit Sync
@@ -174,19 +260,23 @@ actor LocationRepository: Sendable {
     /// throttling) must never clear a populated local cache — that wipes the user's
     /// locations and breaks every calendar event that references them (see
     /// DATA_LOSS_INCIDENT_REPORT.md). Union by id instead.
-    private func mergeFromCloud(_ cloudLocations: [Location]) async throws {
+    ///
+    /// Deleted locations (`hiddenIds`) are left out of the cloud results and
+    /// removed from the local file, whichever device deleted them.
+    private func mergeFromCloud(_ cloudLocations: [Location], hiding hiddenIds: Set<UUID>) async throws {
         let local = try fetchLocal()
 
-        guard !cloudLocations.isEmpty else {
-            if !local.isEmpty {
-                logger.warning("CloudKit returned 0 Locations but local cache has \(local.count); keeping local data")
-            }
-            return
+        if cloudLocations.isEmpty, !local.isEmpty {
+            logger.warning("CloudKit returned 0 Locations but local cache has \(local.count); keeping local data")
         }
 
+        // Union by id; only a tombstone removes a record
         var merged: [UUID: Location] = Dictionary(local.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for location in cloudLocations {
             merged[location.id] = location
+        }
+        for id in hiddenIds {
+            merged[id] = nil
         }
 
         let mergedList = Array(merged.values).sorted { $0.name < $1.name }
@@ -204,8 +294,7 @@ actor LocationRepository: Sendable {
     /// Sync all locations from CloudKit to local cache
     private func syncFromCloudKit() async {
         do {
-            let cloudLocations = try await cloudStore.fetchAllLocations()
-            try await mergeFromCloud(cloudLocations)
+            _ = try await syncWithCloudKit()
         } catch {
             logger.warning("Failed to sync Locations from CloudKit (offline?): \(error.localizedDescription)")
         }

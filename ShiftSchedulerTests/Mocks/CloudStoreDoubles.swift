@@ -10,6 +10,12 @@ struct NoOpCloudStore: ShiftTypeCloudStore, LocationCloudStore {
     func fetchAllLocations() async throws -> [Location] { [] }
     func saveLocation(_ location: Location) async throws {}
     func deleteLocation(id: UUID) async throws {}
+    func fetchShiftTypeTombstones() async throws -> Set<UUID> { [] }
+    func saveShiftTypeTombstone(id: UUID) async throws {}
+    func deleteShiftTypeTombstone(id: UUID) async throws {}
+    func fetchLocationTombstones() async throws -> Set<UUID> { [] }
+    func saveLocationTombstone(id: UUID) async throws {}
+    func deleteLocationTombstone(id: UUID) async throws {}
 }
 
 /// A cloud store that records uploads and deletes, and lets a test wait for them.
@@ -48,4 +54,11 @@ final class RecordingCloudStore: ShiftTypeCloudStore, LocationCloudStore {
     nonisolated func fetchAllLocations() async throws -> [Location] { [] }
     nonisolated func saveLocation(_ location: Location) async throws { await recordSave(location) }
     nonisolated func deleteLocation(id: UUID) async throws { await record(.deleteLocation(id)) }
+    // Tombstone writes are not recorded; the CLI package's tombstone tests cover them
+    nonisolated func fetchShiftTypeTombstones() async throws -> Set<UUID> { [] }
+    nonisolated func saveShiftTypeTombstone(id: UUID) async throws {}
+    nonisolated func deleteShiftTypeTombstone(id: UUID) async throws {}
+    nonisolated func fetchLocationTombstones() async throws -> Set<UUID> { [] }
+    nonisolated func saveLocationTombstone(id: UUID) async throws {}
+    nonisolated func deleteLocationTombstone(id: UUID) async throws {}
 }
