@@ -9,19 +9,35 @@ actor FakeCalendar: CalendarServiceProtocol {
     var shifts: [ScheduledShift]
     /// The six-month window `loadShiftsForExtendedRange` covers; nil returns every shift.
     let extendedRange: Range<Date>?
+    /// Match shifts in `loadShifts` the way EventKit matches all-day events: any
+    /// whose day overlaps the range, so one shift can match two adjacent ranges.
+    let matchesAllDayByOverlap: Bool
     private(set) var writes: [String] = []
 
-    init(authorized: Bool = true, shifts: [ScheduledShift] = [], extendedRange: Range<Date>? = nil) {
+    init(
+        authorized: Bool = true,
+        shifts: [ScheduledShift] = [],
+        extendedRange: Range<Date>? = nil,
+        matchesAllDayByOverlap: Bool = false
+    ) {
         self.authorized = authorized
         self.shifts = shifts
         self.extendedRange = extendedRange
+        self.matchesAllDayByOverlap = matchesAllDayByOverlap
     }
 
     func isCalendarAuthorized() async throws -> Bool { authorized }
     func requestCalendarAccess() async throws -> Bool { authorized }
 
     func loadShifts(from startDate: Date, to endDate: Date) async throws -> [ScheduledShift] {
-        shifts.filter { $0.date >= startDate && $0.date < endDate }
+        guard matchesAllDayByOverlap else {
+            return shifts.filter { $0.date >= startDate && $0.date < endDate }
+        }
+        return shifts.filter { shift in
+            let dayStart = Fixture.calendar.startOfDay(for: shift.date)
+            let dayEnd = Fixture.calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart
+            return dayStart < endDate && dayEnd > startDate
+        }
     }
     func loadShiftsForNext30Days() async throws -> [ScheduledShift] { shifts }
     func loadShiftsForCurrentMonth() async throws -> [ScheduledShift] { shifts }

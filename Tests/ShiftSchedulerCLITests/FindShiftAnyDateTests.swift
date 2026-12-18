@@ -63,6 +63,27 @@ struct FindShiftAnyDateTests {
         #expect(plan.referencingEvents == 2)
     }
 
+    @Test("A shift on the boundary between two yearly searches is counted once")
+    func boundaryShiftCountedOnce() async throws {
+        // Today at 10:00, so the yearly search windows meet at 10:00 on 2025-12-08,
+        // part way through that day's all-day shift
+        let now = Fixture.day(2026, 12, 8).addingTimeInterval(10 * 3600)
+        let calendar = FakeCalendar(
+            shifts: [Fixture.shift("evt-boundary", Fixture.dayShift, on: Fixture.day(2025, 12, 8))],
+            matchesAllDayByOverlap: true
+        )
+        let controller = CLIController(
+            persistence: FakePersistence(shiftTypes: [Fixture.dayShift]),
+            calendar: calendar,
+            currentDay: CurrentDayService(),
+            now: { now }
+        )
+
+        let plan = try await controller.planDeleteShiftType("D")
+
+        #expect(plan.referencingEvents == 1)
+    }
+
     @Test("The type edit preview still counts only the window an edit updates")
     func editPreviewCountsWindow() async {
         let count = await controller(calendar()).eventCount(usingTypes: [Fixture.dayShift.id])

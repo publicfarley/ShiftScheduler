@@ -453,15 +453,18 @@ final class CLIController {
     func eventCountInHistory(usingTypes typeIds: Set<UUID>) async -> Int? {
         guard (try? await calendar.isCalendarAuthorized()) == true else { return nil }
         let today = now()
-        var count = 0
+        // Keyed by event: a shift that overlaps two adjacent searches is returned by both
+        var shiftsByEvent: [String: ScheduledShift] = [:]
         // One year per query: EventKit caps a single date-range query at four years
         for offset in -Self.historyYearsBack..<Self.historyYearsAhead {
             guard let start = Self.gregorian.date(byAdding: .year, value: offset, to: today),
                   let end = Self.gregorian.date(byAdding: .year, value: offset + 1, to: today),
                   let shifts = try? await calendar.loadShifts(from: start, to: end) else { return nil }
-            count += ShiftCascade.affectedEventCount(in: shifts, typeIds: typeIds)
+            for shift in shifts {
+                shiftsByEvent[shift.eventIdentifier] = shift
+            }
         }
-        return count
+        return ShiftCascade.affectedEventCount(in: Array(shiftsByEvent.values), typeIds: typeIds)
     }
 
     private static let gregorian = Calendar(identifier: .gregorian)
