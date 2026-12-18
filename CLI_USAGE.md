@@ -146,7 +146,8 @@ normal result:
 `log purge` puts `{ "cutoff": ..., "entries": <count> }` in `before`. A
 `types edit` or `locations edit` preview counts the calendar events it would
 update. It uses the same ±6-month window as the real update, and says when it
-can't count them because calendar access isn't authorized.
+can't count them because calendar access isn't authorized. A `types delete`
+preview counts every event using the type, across the calendar's history.
 
 `sync` and `auth request` have no dry run.
 
@@ -206,7 +207,8 @@ shift-scheduler schedule list [--from <date>] [--to <date>] [--weekday <day> ...
   CLI rebuilds those types from the events before it lists. It writes the local
   file only, never CloudKit, and prints `Note: rebuilt N shift types …` on
   stderr. Rebuilt types have no description; run [`sync`](#sync) to get the
-  full records.
+  full records. Deleted shift types and locations (those with a tombstone, see
+  [`sync`](#sync)) are never rebuilt; their events count as skipped below.
 - If events are still hidden because their shift type is unknown, stderr gets
   `Warning: N calendar events were skipped …`. The exit code stays `0` and
   stdout (table or JSON) holds the shifts that did resolve.
@@ -298,6 +300,13 @@ shift-scheduler schedule switch --event-id <ID> --to N --reason "Traded with Ale
 Manage shift type templates (title, symbol, time range or all-day, location).
 Default subcommand: `list`.
 
+`types` and `locations` add/edit/delete write the local file, then wait for the
+matching CloudKit write before exiting, so the change reaches other devices.
+If that write fails (offline, no iCloud account, or an unsigned build), the
+local change still stands, the exit code stays `0`, and stderr gets
+`Saved locally but not synced to iCloud: <reason>`. `--dry-run` writes nothing
+and does not touch the network.
+
 #### `types list`
 
 ```
@@ -347,7 +356,13 @@ shift-scheduler types delete --id <ref> [--force] [--json]
 ```
 
 Already-scheduled events using this type keep their event but display as
-"(unknown type)" afterward — deletion does not cascade to the calendar.
+"(unknown type)" afterward — deletion does not cascade to the calendar. The
+`--dry-run` preview counts those events across the calendar's whole history
+(ten years back, five ahead).
+
+The delete also writes a tombstone to CloudKit, so other devices drop the type
+on their next sync, and no sync or calendar rebuild brings it back. Adding or
+editing a type with the same id later lifts the tombstone.
 
 ```bash
 shift-scheduler types delete --id "Day Shift"
@@ -495,9 +510,13 @@ shift-scheduler sync [--json]
 ```
 
 Pulls shift types and locations from the CloudKit public database, waits for
-the result, and merges them into the local files. Local records are kept;
-CloudKit wins when both hold the same record. No other command waits for the
-network. Prints `Pulled N shift types and M locations from CloudKit.`, or with
+the result, and merges them into the local files. CloudKit wins when both hold
+the same record. Local records CloudKit lacks are kept, unless they were
+deleted: deleting a shift type or location on any device leaves a tombstone in
+CloudKit, and `sync` removes tombstoned records from the local files and never
+merges them back in. It also retries tombstone writes that failed earlier (for
+example while offline). Apart from `sync`, only the `types` and `locations`
+add/edit/delete commands wait for the network (see [`types`](#types)). Prints `Pulled N shift types and M locations from CloudKit.`, or with
 `--json`: `{"shiftTypes": N, "locations": M}`.
 
 Needs the signed build (the `ShiftSchedulerCLI` scheme in Xcode) and an iCloud
@@ -689,12 +708,16 @@ Always check the process exit code before trusting stdout.
 
 - **Reference data** (shift types, locations, profile, change log) is local
   JSON on the machine running the CLI, at `~/Documents/ShiftSchedulerData/`
-  by default. It is *not* automatically shared with an iOS device's sandbox;
-  it syncs through CloudKit only where entitlements allow (the iOS app).
-  Running the CLI on a Mac without CloudKit entitlements (the normal case
-  for an unbundled command-line binary) means CloudKit sync silently
-  no-ops — treated internally as a benign "offline" condition — and
-  reference data stays local to that machine's `--data-dir`.
+  by default. It is *not* automatically shared with an iOS device's sandbox.
+  Shift types and locations sync through CloudKit where entitlements allow:
+  the iOS app and the signed CLI (`scripts/install_cli.sh`). A plain
+  `swift build` binary has no CloudKit entitlement, so its cloud writes fail
+  (reported on stderr, see [`types`](#types)) and its reference data stays
+  local to that machine's `--data-dir`. The profile and change log never sync.
+- **Deletions** of shift types and locations are recorded as tombstones, both
+  locally (`shiftTypeTombstones.json`, `locationTombstones.json`) and in
+  CloudKit (`Tombstone` records). Every sync honours them, so a deleted record
+  cannot come back from a stale CloudKit result or another device's copy.
 - **Scheduled shifts** live in EventKit, in the shared
   `functioncraft.ShiftScheduler` calendar. This *does* sync across devices
   via iCloud, independent of the CloudKit reference-data path above — this
@@ -714,4 +737,6 @@ Always check the process exit code before trusting stdout.
 | `'X' matches multiple shift types:` | Ambiguous title/symbol reference | Re-run using the UUID (`types list --json`) |
 | `Location 'X' is used by shift type(s): ...` | Deleting a location still referenced by a type | Edit/delete those shift types first, or use a different location |
 | `Cannot parse date 'X'` | Unsupported date format | Use `YYYY-MM-DD`, `today`/`tomorrow`/`yesterday`, or `+Nd`/`-Nw` |
-| CLI and iOS app show different reference data | Different `--data-dir`, or CloudKit sync unavailable to the CLI | Confirm both are using the same data directory / calendar; remember reference-data CloudKit sync is iOS-only (see [Data Model Notes](#data-model-notes)) |
+| CLI and iOS app show different reference data | Different `--data-dir`, an unsigned CLI build, or the other device hasn't synced yet | Use the signed CLI (`scripts/install_cli.sh`) and the default data directory, then run `shift-scheduler sync` (see [Data Model Notes](#data-model-notes)) |
+| `Saved locally but not synced to iCloud: ...` | The CloudKit write after a types/locations change failed | The local change stands. For a delete, the next `sync` retries the tombstone; for an add or edit, re-run it once online |
+| A deleted shift type or location keeps coming back | Deleted before tombstones existed, or the `Tombstone` record type isn't deployed in CloudKit | Delete it again; make sure the `Tombstone` type and its `kind` index are deployed (see `CLOUDKIT_SETUP.md`) |

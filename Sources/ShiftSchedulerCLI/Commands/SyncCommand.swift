@@ -7,8 +7,11 @@ struct SyncCommand: AsyncParsableCommand {
         abstract: "Pull shift types and locations from CloudKit.",
         discussion: """
             Fetches shift types and locations from the CloudKit public database and
-            merges them into the local files. Local records are kept; CloudKit wins
-            when both hold the same record. Needs a signed build and an iCloud account.
+            merges them into the local files. CloudKit wins when both hold the same
+            record. Local records CloudKit lacks are kept, unless they were deleted:
+            a delete on any device leaves a tombstone in CloudKit, and sync removes
+            those records locally. Also retries tombstone writes that failed before.
+            Needs a signed build and an iCloud account.
 
             EXAMPLES:
               shift-scheduler sync
