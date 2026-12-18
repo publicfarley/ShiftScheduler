@@ -9,18 +9,43 @@ final class CLIController {
     /// Clock for change log timestamps.
     let now: @Sendable () -> Date
 
+    /// Waits for the CloudKit writes the repositories have started; see `finishCloudWrites()`.
+    private let waitForCloudWrites: @Sendable () async -> [CloudWriteFailure]
+
     convenience init(dataDirectory: URL? = nil) {
         let cloudKit = CloudKitManager()
         let shiftTypeRepository = ShiftTypeRepository(directoryURL: dataDirectory, cloudStore: cloudKit)
         self.init(
+            shiftTypeRepository: shiftTypeRepository,
+            locationRepository: LocationRepository(directoryURL: dataDirectory, cloudStore: cloudKit),
+            dataDirectory: dataDirectory,
+            calendar: CalendarService(shiftTypeRepository: shiftTypeRepository)
+        )
+    }
+
+    /// Builds the controller over real repositories, keeping them so that
+    /// `finishCloudWrites()` can wait for the CloudKit writes they start.
+    convenience init(
+        shiftTypeRepository: ShiftTypeRepository,
+        locationRepository: LocationRepository,
+        dataDirectory: URL?,
+        calendar: CalendarServiceProtocol,
+        currentDay: CurrentDayServiceProtocol = CurrentDayService()
+    ) {
+        self.init(
             persistence: PersistenceService(
                 shiftTypeRepository: shiftTypeRepository,
-                locationRepository: LocationRepository(directoryURL: dataDirectory, cloudStore: cloudKit),
+                locationRepository: locationRepository,
                 changeLogRepository: ChangeLogRepository(directoryURL: dataDirectory),
                 userProfileRepository: UserProfileRepository(directoryURL: dataDirectory)
             ),
-            calendar: CalendarService(shiftTypeRepository: shiftTypeRepository),
-            currentDay: CurrentDayService()
+            calendar: calendar,
+            currentDay: currentDay,
+            waitForCloudWrites: {
+                async let shiftTypeFailures = shiftTypeRepository.finishCloudWrites()
+                async let locationFailures = locationRepository.finishCloudWrites()
+                return await shiftTypeFailures + locationFailures
+            }
         )
     }
 
@@ -28,12 +53,14 @@ final class CLIController {
         persistence: PersistenceServiceProtocol,
         calendar: CalendarServiceProtocol,
         currentDay: CurrentDayServiceProtocol,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        waitForCloudWrites: @escaping @Sendable () async -> [CloudWriteFailure] = { [] }
     ) {
         self.persistence = persistence
         self.calendar = calendar
         self.currentDay = currentDay
         self.now = now
+        self.waitForCloudWrites = waitForCloudWrites
     }
 
     // MARK: - Authorization
@@ -88,6 +115,22 @@ final class CLIController {
     }
 
     // MARK: - CloudKit
+
+    /// Waits for the CloudKit saves and deletes of shift types and locations, which
+    /// the repositories start in the background, and returns those that failed.
+    /// A command must call this before exiting, or the process ends first and the
+    /// change never reaches iCloud.
+    func finishCloudWrites() async -> [CloudWriteFailure] {
+        await waitForCloudWrites()
+    }
+
+    /// Waits for CloudKit writes and warns on stderr about any that failed. The
+    /// local save stands, so the command still succeeds and stdout is unchanged.
+    func finishCloudWritesReportingFailures() async {
+        for failure in await finishCloudWrites() {
+            FileHandle.standardError.write(Data(OutputFormatter.cloudWriteFailureNotice(failure).utf8))
+        }
+    }
 
     /// Pulls shift types and locations from CloudKit and waits for the result.
     func syncFromCloudKit() async throws -> (shiftTypes: Int, locations: Int) {

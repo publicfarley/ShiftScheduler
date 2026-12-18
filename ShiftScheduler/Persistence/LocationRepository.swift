@@ -15,6 +15,8 @@ actor LocationRepository: Sendable {
     private let fileName = "locations.json"
     /// CloudKit in the app and CLI; tests inject a store that never reaches the cloud
     private let cloudStore: any LocationCloudStore
+    /// CloudKit saves and deletes started by `save` and `delete`
+    private var pendingCloudWrites = PendingCloudWrites()
 
     init(directoryURL: URL? = nil, cloudStore: any LocationCloudStore = CloudKitManager()) {
         self.directoryURL = directoryURL ?? Self.defaultDirectory
@@ -73,8 +75,8 @@ actor LocationRepository: Sendable {
         try await saveLocal(locations)
 
         // 2. Sync to CloudKit (async, may fail if offline)
-        Task {
-            await syncOneToCloudKit(location)
+        startCloudWrite { repository in
+            await repository.syncOneToCloudKit(location)
         }
     }
 
@@ -107,8 +109,8 @@ actor LocationRepository: Sendable {
         try await saveLocal(locations)
 
         // 2. Delete from CloudKit
-        Task {
-            await deleteOneFromCloudKit(id)
+        startCloudWrite { repository in
+            await repository.deleteOneFromCloudKit(id)
         }
     }
 
@@ -122,23 +124,47 @@ actor LocationRepository: Sendable {
 
     // MARK: - CloudKit Sync
 
+    /// Waits for every CloudKit save and delete started so far and returns those
+    /// that failed. The app never calls this; its writes finish in the background.
+    /// The CLI calls it before exiting, so its writes are not cut off.
+    func finishCloudWrites() async -> [CloudWriteFailure] {
+        while let task = pendingCloudWrites.anyTask {
+            await task.value
+        }
+        return pendingCloudWrites.takeFailures()
+    }
+
+    /// Runs a CloudKit write in the background and keeps track of it until it ends.
+    private func startCloudWrite(_ write: @escaping @Sendable (isolated LocationRepository) async -> CloudWriteFailure?) {
+        let key = pendingCloudWrites.reserveKey()
+        let task = Task {
+            let failure = await write(self)
+            self.pendingCloudWrites.finish(key: key, failure: failure)
+        }
+        pendingCloudWrites.add(task, key: key)
+    }
+
     /// Sync a single location to CloudKit
-    private func syncOneToCloudKit(_ location: Location) async {
+    private func syncOneToCloudKit(_ location: Location) async -> CloudWriteFailure? {
         do {
             try await cloudStore.saveLocation(location)
             logger.debug("Synced Location to CloudKit: \(location.name)")
+            return nil
         } catch {
             logger.warning("Failed to sync Location to CloudKit (offline?): \(error.localizedDescription)")
+            return CloudWriteFailure(action: "Save location '\(location.name)'", message: error.localizedDescription)
         }
     }
 
     /// Delete a location from CloudKit
-    private func deleteOneFromCloudKit(_ id: UUID) async {
+    private func deleteOneFromCloudKit(_ id: UUID) async -> CloudWriteFailure? {
         do {
             try await cloudStore.deleteLocation(id: id)
             logger.debug("Deleted Location from CloudKit: \(id)")
+            return nil
         } catch {
             logger.warning("Failed to delete Location from CloudKit (offline?): \(error.localizedDescription)")
+            return CloudWriteFailure(action: "Delete location \(id.uuidString)", message: error.localizedDescription)
         }
     }
 

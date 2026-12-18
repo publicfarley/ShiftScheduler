@@ -17,3 +17,49 @@ nonisolated protocol LocationCloudStore: Sendable {
 }
 
 extension CloudKitManager: ShiftTypeCloudStore, LocationCloudStore {}
+
+/// A CloudKit write that failed after the local file was already saved.
+nonisolated struct CloudWriteFailure: Sendable, Equatable {
+    /// What was being written, e.g. "Save shift type 'Day Shift'".
+    let action: String
+    /// The cloud store's error message.
+    let message: String
+
+    var description: String { "\(action): \(message)" }
+}
+
+/// CloudKit writes a repository has started but not yet seen finish, and the
+/// failures of those that have. Held as actor state by each repository.
+///
+/// The app never waits on these writes. The CLI does, because its process exits
+/// as soon as a command prints its result, which would cancel unfinished writes.
+nonisolated struct PendingCloudWrites {
+    private var tasks: [Int: Task<Void, Never>] = [:]
+    private var nextKey = 0
+    private var failures: [CloudWriteFailure] = []
+
+    /// Reserves the key that a new write's task is stored and finished under.
+    mutating func reserveKey() -> Int {
+        defer { nextKey += 1 }
+        return nextKey
+    }
+
+    mutating func add(_ task: Task<Void, Never>, key: Int) {
+        tasks[key] = task
+    }
+
+    /// Called by a write's task when it ends; records its failure, if any.
+    mutating func finish(key: Int, failure: CloudWriteFailure?) {
+        tasks[key] = nil
+        if let failure { failures.append(failure) }
+    }
+
+    /// Any write still running.
+    var anyTask: Task<Void, Never>? { tasks.values.first }
+
+    /// Returns the failures recorded so far and forgets them.
+    mutating func takeFailures() -> [CloudWriteFailure] {
+        defer { failures = [] }
+        return failures
+    }
+}

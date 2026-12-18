@@ -194,3 +194,47 @@ enum Fixture {
         )
     }
 }
+
+// MARK: - Cloud store doubles
+
+/// A cloud store that records every save and delete it receives.
+actor RecordingCloudStore: ShiftTypeCloudStore, LocationCloudStore {
+    enum Call: Hashable, Sendable {
+        case saveShiftType(UUID)
+        case deleteShiftType(UUID)
+        case saveLocation(UUID)
+        case deleteLocation(UUID)
+    }
+
+    private(set) var calls: [Call] = []
+
+    func fetchAllShiftTypes() async throws -> [ShiftType] { [] }
+    func saveShiftType(_ shiftType: ShiftType) async throws { calls.append(.saveShiftType(shiftType.id)) }
+    func deleteShiftType(id: UUID) async throws { calls.append(.deleteShiftType(id)) }
+    func fetchAllLocations() async throws -> [Location] { [] }
+    func saveLocation(_ location: Location) async throws { calls.append(.saveLocation(location.id)) }
+    func deleteLocation(id: UUID) async throws { calls.append(.deleteLocation(id)) }
+}
+
+/// A cloud store whose every save and delete fails, as when iCloud is unreachable.
+struct ThrowingCloudStore: ShiftTypeCloudStore, LocationCloudStore {
+    struct Failure: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    let message: String
+
+    func fetchAllShiftTypes() async throws -> [ShiftType] { [] }
+    func saveShiftType(_ shiftType: ShiftType) async throws { throw Failure(message: message) }
+    func deleteShiftType(id: UUID) async throws { throw Failure(message: message) }
+    func fetchAllLocations() async throws -> [Location] { [] }
+    func saveLocation(_ location: Location) async throws { throw Failure(message: message) }
+    func deleteLocation(id: UUID) async throws { throw Failure(message: message) }
+}
+
+/// A fresh, empty data directory under the system temporary directory.
+func makeTemporaryDataDirectory() -> URL {
+    FileManager.default.temporaryDirectory
+        .appendingPathComponent("ShiftSchedulerCLITests-\(UUID().uuidString)", isDirectory: true)
+}

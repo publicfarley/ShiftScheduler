@@ -15,6 +15,8 @@ actor ShiftTypeRepository: Sendable {
     private let fileName = "shiftTypes.json"
     /// CloudKit in the app and CLI; tests inject a store that never reaches the cloud
     private let cloudStore: any ShiftTypeCloudStore
+    /// CloudKit saves and deletes started by `save` and `delete`
+    private var pendingCloudWrites = PendingCloudWrites()
 
     init(directoryURL: URL? = nil, cloudStore: any ShiftTypeCloudStore = CloudKitManager()) {
         self.directoryURL = directoryURL ?? Self.defaultDirectory
@@ -73,8 +75,8 @@ actor ShiftTypeRepository: Sendable {
         try await saveLocal(shiftTypes)
 
         // 2. Sync to CloudKit (async, may fail if offline)
-        Task {
-            await syncOneToCloudKit(shiftType)
+        startCloudWrite { repository in
+            await repository.syncOneToCloudKit(shiftType)
         }
     }
 
@@ -109,8 +111,8 @@ actor ShiftTypeRepository: Sendable {
         try await saveLocal(shiftTypes)
 
         // 2. Delete from CloudKit
-        Task {
-            await deleteOneFromCloudKit(id)
+        startCloudWrite { repository in
+            await repository.deleteOneFromCloudKit(id)
         }
     }
 
@@ -124,23 +126,47 @@ actor ShiftTypeRepository: Sendable {
 
     // MARK: - CloudKit Sync
 
+    /// Waits for every CloudKit save and delete started so far and returns those
+    /// that failed. The app never calls this; its writes finish in the background.
+    /// The CLI calls it before exiting, so its writes are not cut off.
+    func finishCloudWrites() async -> [CloudWriteFailure] {
+        while let task = pendingCloudWrites.anyTask {
+            await task.value
+        }
+        return pendingCloudWrites.takeFailures()
+    }
+
+    /// Runs a CloudKit write in the background and keeps track of it until it ends.
+    private func startCloudWrite(_ write: @escaping @Sendable (isolated ShiftTypeRepository) async -> CloudWriteFailure?) {
+        let key = pendingCloudWrites.reserveKey()
+        let task = Task {
+            let failure = await write(self)
+            self.pendingCloudWrites.finish(key: key, failure: failure)
+        }
+        pendingCloudWrites.add(task, key: key)
+    }
+
     /// Sync a single shift type to CloudKit
-    private func syncOneToCloudKit(_ shiftType: ShiftType) async {
+    private func syncOneToCloudKit(_ shiftType: ShiftType) async -> CloudWriteFailure? {
         do {
             try await cloudStore.saveShiftType(shiftType)
             logger.debug("Synced ShiftType to CloudKit: \(shiftType.title)")
+            return nil
         } catch {
             logger.warning("Failed to sync ShiftType to CloudKit (offline?): \(error.localizedDescription)")
+            return CloudWriteFailure(action: "Save shift type '\(shiftType.title)'", message: error.localizedDescription)
         }
     }
 
     /// Delete a shift type from CloudKit
-    private func deleteOneFromCloudKit(_ id: UUID) async {
+    private func deleteOneFromCloudKit(_ id: UUID) async -> CloudWriteFailure? {
         do {
             try await cloudStore.deleteShiftType(id: id)
             logger.debug("Deleted ShiftType from CloudKit: \(id)")
+            return nil
         } catch {
             logger.warning("Failed to delete ShiftType from CloudKit (offline?): \(error.localizedDescription)")
+            return CloudWriteFailure(action: "Delete shift type \(id.uuidString)", message: error.localizedDescription)
         }
     }
 

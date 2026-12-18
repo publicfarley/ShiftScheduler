@@ -70,6 +70,7 @@ struct LocationsCommand: AsyncParsableCommand {
                     return
                 }
                 try await controller.persistence.saveLocation(location)
+                await controller.finishCloudWritesReportingFailures()
                 if options.json {
                     try OutputFormatter.printJSON(LocationDTO(location))
                 } else {
@@ -123,6 +124,7 @@ struct LocationsCommand: AsyncParsableCommand {
                     return
                 }
                 let result = try await controller.editLocation(plan)
+                await controller.finishCloudWritesReportingFailures()
                 if options.json {
                     try OutputFormatter.printJSON(LocationDTO(plan.after))
                 } else {
@@ -173,6 +175,7 @@ struct LocationsCommand: AsyncParsableCommand {
                 }
                 try CLIRuntime.confirm("Delete location '\(location.name)'?", force: force)
                 try await controller.deleteLocation(location)
+                await controller.finishCloudWritesReportingFailures()
                 if options.json {
                     try OutputFormatter.printJSON(LocationDTO(location))
                 } else {

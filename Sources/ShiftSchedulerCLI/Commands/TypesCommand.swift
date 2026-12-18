@@ -127,6 +127,7 @@ struct TypesCommand: AsyncParsableCommand {
                     return
                 }
                 try await controller.persistence.saveShiftType(type)
+                await controller.finishCloudWritesReportingFailures()
                 if options.json {
                     try OutputFormatter.printJSON(ShiftTypeDTO(type))
                 } else {
@@ -229,6 +230,7 @@ struct TypesCommand: AsyncParsableCommand {
                     return
                 }
                 let cascadedEvents = try await controller.saveShiftTypeCascading(type)
+                await controller.finishCloudWritesReportingFailures()
                 if options.json {
                     try OutputFormatter.printJSON(ShiftTypeDTO(type))
                 } else {
@@ -278,6 +280,7 @@ struct TypesCommand: AsyncParsableCommand {
                 }
                 try CLIRuntime.confirm("Delete shift type '\(type.symbol): \(type.title)'?", force: force)
                 try await controller.persistence.deleteShiftType(id: type.id)
+                await controller.finishCloudWritesReportingFailures()
                 if options.json {
                     try OutputFormatter.printJSON(ShiftTypeDTO(type))
                 } else {

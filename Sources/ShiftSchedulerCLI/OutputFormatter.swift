@@ -124,6 +124,11 @@ enum OutputFormatter {
         return lines
     }
 
+    /// Stderr line for a change that was saved locally but did not reach CloudKit.
+    static func cloudWriteFailureNotice(_ failure: CloudWriteFailure) -> String {
+        "Saved locally but not synced to iCloud: \(failure.description)\n"
+    }
+
     private static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
