@@ -96,6 +96,13 @@ final class MockCalendarService: CalendarServiceProtocol {
         return mockShifts
     }
 
+    func loadShift(eventIdentifier: String) async throws -> ScheduledShift? {
+        if shouldThrowError, let error = throwError {
+            throw error
+        }
+        return mockShifts.first { $0.eventIdentifier == eventIdentifier }
+    }
+
     func loadShiftsForExtendedRange() async throws -> [ScheduledShift] {
         loadShiftsForExtendedRangeCallCount += 1
         if shouldThrowError, let error = throwError {

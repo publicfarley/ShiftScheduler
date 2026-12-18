@@ -272,12 +272,12 @@ struct TypesCommand: AsyncParsableCommand {
         func run() async throws {
             try await CLIRuntime.run(json: options.json) {
                 let controller = options.makeController()
-                let type = try await controller.resolveShiftType(id)
                 if preview.dryRun {
-                    let referencing = await controller.eventCount(usingTypes: [type.id])
-                    try DryRunPreview.deleteShiftType(type, referencingEvents: referencing).print(json: options.json)
+                    let plan = try await controller.planDeleteShiftType(id)
+                    try DryRunPreview.deleteShiftType(plan.type, referencingEvents: plan.referencingEvents).print(json: options.json)
                     return
                 }
+                let type = try await controller.resolveShiftType(id)
                 try CLIRuntime.confirm("Delete shift type '\(type.symbol): \(type.title)'?", force: force)
                 try await controller.persistence.deleteShiftType(id: type.id)
                 await controller.finishCloudWritesReportingFailures()

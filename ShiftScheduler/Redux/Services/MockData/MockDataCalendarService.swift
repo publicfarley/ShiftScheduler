@@ -52,6 +52,10 @@ actor MockDataCalendarService: CalendarServiceProtocol {
         try await extendedRangeShifts()
     }
 
+    nonisolated func loadShift(eventIdentifier: String) async throws -> ScheduledShift? {
+        await shift(withIdentifier: eventIdentifier)
+    }
+
     nonisolated func loadShiftsAroundMonth(_ pivotMonth: Date, monthOffset: Int = 6) async throws -> (shifts: [ScheduledShift], rangeStart: Date, rangeEnd: Date) {
         try await shiftsAroundMonth(pivotMonth, monthOffset: monthOffset)
     }
@@ -121,6 +125,10 @@ actor MockDataCalendarService: CalendarServiceProtocol {
     }
 
     // MARK: - Isolated implementation (reads)
+
+    private func shift(withIdentifier eventIdentifier: String) -> ScheduledShift? {
+        shifts.first { $0.eventIdentifier == eventIdentifier }
+    }
 
     private func shiftsInRange(from startDate: Date, to endDate: Date) -> [ScheduledShift] {
         shifts

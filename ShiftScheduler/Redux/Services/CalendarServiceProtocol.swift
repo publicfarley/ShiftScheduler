@@ -22,6 +22,10 @@ protocol CalendarServiceProtocol: Sendable {
     /// This is useful for calendar views that allow navigation to past/future months
     func loadShiftsForExtendedRange() async throws -> [ScheduledShift]
 
+    /// Load one shift by its calendar event identifier, whatever its date.
+    /// - Returns: nil when no shift event in the app's calendar has this identifier
+    func loadShift(eventIdentifier: String) async throws -> ScheduledShift?
+
     /// Load shifts centered around a specific month (for sliding window)
     /// - Parameters:
     ///   - pivotMonth: The month to center the data range around

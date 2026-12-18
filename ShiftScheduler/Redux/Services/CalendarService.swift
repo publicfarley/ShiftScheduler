@@ -142,6 +142,19 @@ final class CalendarService: CalendarServiceProtocol, @unchecked Sendable {
         return try await loadShifts(from: startDate, to: endDate)
     }
 
+    func loadShift(eventIdentifier: String) async throws -> ScheduledShift? {
+        guard try await isCalendarAuthorized() else {
+            throw CalendarServiceError.notAuthorized
+        }
+        let appCalendar = try getOrCreateAppCalendar()
+        // Only events in the app's own calendar are shifts
+        guard let event = eventStore.event(withIdentifier: eventIdentifier),
+              event.calendar?.calendarIdentifier == appCalendar.calendarIdentifier else {
+            return nil
+        }
+        return try await convertEventToShift(event)
+    }
+
     func loadShiftsAroundMonth(_ pivotMonth: Date, monthOffset: Int = 6) async throws -> (shifts: [ScheduledShift], rangeStart: Date, rangeEnd: Date) {
         // Get the start of the pivot month
         let pivotStart = Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: pivotMonth)) ?? pivotMonth

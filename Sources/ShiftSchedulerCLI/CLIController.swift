@@ -171,10 +171,10 @@ final class CLIController {
         candidates.map { "\($0.id.uuidString)  \($0.name)" }
     }
 
+    /// Finds a shift by its event identifier, whatever its date.
     func findShift(eventIdentifier: String) async throws -> ScheduledShift {
         try await requireCalendarAuthorization()
-        let shifts = try await calendar.loadShiftsForExtendedRange()
-        guard let match = shifts.first(where: { $0.eventIdentifier == eventIdentifier }) else {
+        guard let match = try await calendar.loadShift(eventIdentifier: eventIdentifier) else {
             throw CLIError.shiftNotFound(eventIdentifier)
         }
         return match
@@ -442,6 +442,40 @@ final class CLIController {
         guard (try? await calendar.isCalendarAuthorized()) == true,
               let shifts = try? await calendar.loadShiftsForExtendedRange() else { return nil }
         return ShiftCascade.affectedEventCount(in: shifts, typeIds: typeIds)
+    }
+
+    /// How far back and ahead of today "every shift" reaches.
+    private static let historyYearsBack = 10
+    private static let historyYearsAhead = 5
+
+    /// Calendar events anywhere in the calendar's history that use any of these
+    /// shift types, or nil when the calendar is not authorized or cannot be read.
+    func eventCountInHistory(usingTypes typeIds: Set<UUID>) async -> Int? {
+        guard (try? await calendar.isCalendarAuthorized()) == true else { return nil }
+        let today = now()
+        var count = 0
+        // One year per query: EventKit caps a single date-range query at four years
+        for offset in -Self.historyYearsBack..<Self.historyYearsAhead {
+            guard let start = Self.gregorian.date(byAdding: .year, value: offset, to: today),
+                  let end = Self.gregorian.date(byAdding: .year, value: offset + 1, to: today),
+                  let shifts = try? await calendar.loadShifts(from: start, to: end) else { return nil }
+            count += ShiftCascade.affectedEventCount(in: shifts, typeIds: typeIds)
+        }
+        return count
+    }
+
+    private static let gregorian = Calendar(identifier: .gregorian)
+
+    struct DeleteShiftTypePlan: Sendable {
+        let type: ShiftType
+        /// Calendar events that use the type, across the whole history;
+        /// nil when the calendar is not available.
+        let referencingEvents: Int?
+    }
+
+    func planDeleteShiftType(_ reference: String) async throws -> DeleteShiftTypePlan {
+        let type = try await resolveShiftType(reference)
+        return DeleteShiftTypePlan(type: type, referencingEvents: await eventCountInHistory(usingTypes: [type.id]))
     }
 
     // MARK: - Shift types

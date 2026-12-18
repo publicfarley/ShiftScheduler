@@ -7,11 +7,14 @@ import Foundation
 actor FakeCalendar: CalendarServiceProtocol {
     var authorized: Bool
     var shifts: [ScheduledShift]
+    /// The six-month window `loadShiftsForExtendedRange` covers; nil returns every shift.
+    let extendedRange: Range<Date>?
     private(set) var writes: [String] = []
 
-    init(authorized: Bool = true, shifts: [ScheduledShift] = []) {
+    init(authorized: Bool = true, shifts: [ScheduledShift] = [], extendedRange: Range<Date>? = nil) {
         self.authorized = authorized
         self.shifts = shifts
+        self.extendedRange = extendedRange
     }
 
     func isCalendarAuthorized() async throws -> Bool { authorized }
@@ -22,7 +25,13 @@ actor FakeCalendar: CalendarServiceProtocol {
     }
     func loadShiftsForNext30Days() async throws -> [ScheduledShift] { shifts }
     func loadShiftsForCurrentMonth() async throws -> [ScheduledShift] { shifts }
-    func loadShiftsForExtendedRange() async throws -> [ScheduledShift] { shifts }
+    func loadShiftsForExtendedRange() async throws -> [ScheduledShift] {
+        guard let extendedRange else { return shifts }
+        return shifts.filter { extendedRange.contains($0.date) }
+    }
+    func loadShift(eventIdentifier: String) async throws -> ScheduledShift? {
+        shifts.first { $0.eventIdentifier == eventIdentifier }
+    }
     func loadShiftsAroundMonth(_ pivotMonth: Date, monthOffset: Int) async throws -> (shifts: [ScheduledShift], rangeStart: Date, rangeEnd: Date) {
         (shifts, pivotMonth, pivotMonth)
     }
