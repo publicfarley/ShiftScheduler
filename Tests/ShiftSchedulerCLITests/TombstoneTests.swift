@@ -157,3 +157,52 @@ struct LocationTombstoneTests {
         #expect(try await repository.fetchAll().map(\.id) == [added.id])
     }
 }
+
+// The CLI rebuilds shift types and locations from calendar events that point to
+// ones the local file lacks (`restoreMissing`). It must not rebuild deleted ones.
+
+@Suite("Rebuilding respects tombstones")
+struct RebuildTombstoneTests {
+    let directory = makeTemporaryDataDirectory()
+
+    @Test("A deleted shift type is not rebuilt from calendar events")
+    func deletedShiftTypeNotRebuilt() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = ShiftTypeRepository(directoryURL: directory, cloudStore: SyncingCloudStore())
+        try await repository.save(Fixture.project)
+        try await repository.delete(id: Fixture.project.id)
+        _ = await repository.finishCloudWrites()
+
+        let added = try await repository.restoreMissing([Fixture.project, Fixture.nightShift])
+
+        #expect(added == 1)
+        #expect(try await repository.fetchAll().map(\.id) == [Fixture.nightShift.id])
+    }
+
+    @Test("A deletion synced from another device also blocks the rebuild")
+    func remoteDeletionBlocksRebuild() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = SyncingCloudStore(shiftTypeTombstones: [Fixture.project.id])
+        let repository = ShiftTypeRepository(directoryURL: directory, cloudStore: store)
+        _ = try await repository.pullFromCloudKit()
+
+        let added = try await repository.restoreMissing([Fixture.project])
+
+        #expect(added == 0)
+        #expect(try await repository.fetchAll().map(\.id) == [])
+    }
+
+    @Test("A deleted location is not rebuilt from calendar events")
+    func deletedLocationNotRebuilt() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = LocationRepository(directoryURL: directory, cloudStore: SyncingCloudStore())
+        try await repository.save(Fixture.clinic)
+        try await repository.delete(id: Fixture.clinic.id)
+        _ = await repository.finishCloudWrites()
+
+        let added = try await repository.restoreMissing([Fixture.clinic, Fixture.hospital])
+
+        #expect(added == 1)
+        #expect(try await repository.fetchAll().map(\.id) == [Fixture.hospital.id])
+    }
+}

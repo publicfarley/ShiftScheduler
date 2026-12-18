@@ -94,12 +94,15 @@ actor ShiftTypeRepository: Sendable {
 
     /// Add shift types that the local file does not hold. Writes the local file only,
     /// never CloudKit: rebuilt records lack fields such as the description and must
-    /// not overwrite the full records in the cloud. Existing local records win.
+    /// not overwrite the full records in the cloud. Existing local records win;
+    /// deleted shift types are skipped.
     /// - Returns: The number of shift types added.
     @discardableResult
     func restoreMissing(_ shiftTypes: [ShiftType]) async throws -> Int {
         let local = try fetchLocal()
-        let missing = ShiftTypeResolution.missingOnly(recovered: shiftTypes, existingIds: Set(local.map(\.id)), id: \.id)
+        // Deleted shift types are not rebuilt, even if calendar events still point to them
+        let deleted = try loadLedger().hiddenIds
+        let missing = ShiftTypeResolution.missingOnly(recovered: shiftTypes, existingIds: Set(local.map(\.id)).union(deleted), id: \.id)
         guard !missing.isEmpty else { return 0 }
         try await saveLocal(local + missing)
         return missing.count

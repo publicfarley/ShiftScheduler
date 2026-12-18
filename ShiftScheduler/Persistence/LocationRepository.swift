@@ -92,12 +92,14 @@ actor LocationRepository: Sendable {
     }
 
     /// Add locations that the local file does not hold. Writes the local file only,
-    /// never CloudKit. Existing local records win.
+    /// never CloudKit. Existing local records win; deleted locations are skipped.
     /// - Returns: The number of locations added.
     @discardableResult
     func restoreMissing(_ locations: [Location]) async throws -> Int {
         let local = try fetchLocal()
-        let missing = ShiftTypeResolution.missingOnly(recovered: locations, existingIds: Set(local.map(\.id)), id: \.id)
+        // Deleted locations are not rebuilt, even if calendar events still point to them
+        let deleted = try loadLedger().hiddenIds
+        let missing = ShiftTypeResolution.missingOnly(recovered: locations, existingIds: Set(local.map(\.id)).union(deleted), id: \.id)
         guard !missing.isEmpty else { return 0 }
         try await saveLocal(local + missing)
         return missing.count
