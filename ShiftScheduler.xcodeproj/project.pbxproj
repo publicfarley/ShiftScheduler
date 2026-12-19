@@ -548,7 +548,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CLAUDE_CLIENT_ID = "clid_01VyTNBvrzvLo6c25Uearedk";
+				CLAUDE_CLIENT_ID = "clid_01M3fmy3B4SgpVQMqWwiijYB";
 				CODE_SIGN_ENTITLEMENTS = ShiftScheduler.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -588,7 +588,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CLAUDE_CLIENT_ID = "clid_01VyTNBvrzvLo6c25Uearedk";
+				CLAUDE_CLIENT_ID = "clid_01M3fmy3B4SgpVQMqWwiijYB";
 				CODE_SIGN_ENTITLEMENTS = ShiftScheduler.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
