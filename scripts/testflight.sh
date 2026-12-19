@@ -6,12 +6,14 @@
 # as build-setting overrides, and the archive lives in build/testflight/.
 #
 # Usage:
-#   scripts/testflight.sh [--skip-tests] [--no-upload] [--build-number N]
+#   scripts/testflight.sh [--skip-tests] [--no-upload] [--build-number N] [--no-assistant]
 #
 #   --skip-tests       Skip the unit test run before archiving.
 #   --no-upload        Archive and export an .ipa locally; do not upload.
 #   --build-number N   Override the build number (default: UTC timestamp yyyymmddHHMM,
 #                      which always increases, so there is no counter to maintain).
+#   --no-assistant     Allow a build without a Claude client ID (the assistant
+#                      stays hidden). Without it, a missing client ID stops the build.
 #
 # Authentication (pick one):
 #   1. App Store Connect API key (recommended, works headless):
@@ -33,12 +35,14 @@ SIM_DEST='platform=iOS Simulator,name=iPhone 18 Pro,OS=latest'
 
 RUN_TESTS=1
 UPLOAD=1
+REQUIRE_ASSISTANT=1
 BUILD_NUMBER="$(date -u +%Y%m%d%H%M)"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --skip-tests)   RUN_TESTS=0 ;;
     --no-upload)    UPLOAD=0 ;;
+    --no-assistant) REQUIRE_ASSISTANT=0 ;;
     --build-number) BUILD_NUMBER="${2:?--build-number needs a value}"; shift ;;
     -h|--help)      sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "error: unknown option $1" >&2; exit 2 ;;
@@ -82,6 +86,15 @@ grep -q "aps-environment" "$ENTITLEMENTS" \
   || echo "warning: no PrivacyInfo.xcprivacy found (Apple may flag required-reason API use)"
 echo "reminder: CloudKit schema must be deployed to Production before testers sync."
 
+CLIENT_ID="$(setting CLAUDE_CLIENT_ID)"
+if [[ "$CLIENT_ID" =~ ^clid_ ]]; then
+  echo "Assistant : Claude client ID $CLIENT_ID"
+elif [[ "$REQUIRE_ASSISTANT" -eq 1 ]]; then
+  fail "CLAUDE_CLIENT_ID is not set, so the assistant would be off. Run scripts/assistant/set_client_id.sh clid_..., or pass --no-assistant"
+else
+  echo "warning: no Claude client ID; the assistant will be hidden in this build"
+fi
+
 # ------------------------------------------------------------ auth arguments
 AUTH=()
 if [[ -n "${ASC_KEY_ID:-}" || -n "${ASC_ISSUER_ID:-}" || -n "${ASC_KEY_PATH:-}" ]]; then
@@ -118,6 +131,9 @@ xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
   INFOPLIST_KEY_ITSAppUsesNonExemptEncryption=NO \
   archive -quiet
 [[ -d "$ARCHIVE" ]] || fail "archive not produced at $ARCHIVE"
+if [[ "$REQUIRE_ASSISTANT" -eq 1 ]]; then
+  scripts/assistant/check_config.sh "$ARCHIVE" || fail "the archive isn't set up for the assistant (see above)"
+fi
 
 # ------------------------------------------------------------- export/upload
 EXPORT_PLIST="$OUT/ExportOptions-$BUILD_NUMBER.plist"

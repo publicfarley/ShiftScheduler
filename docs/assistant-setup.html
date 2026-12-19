@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistant setup: Claude Haiku 5.5 with App Attest</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1d2330; --muted: #5d6677; --line: #e2e5eb;
+    --accent: #c2410c; --accent-soft: #fff1e8; --ok: #15803d; --ok-soft: #e8f6ed;
+    --warn: #a16207; --warn-soft: #fdf6e3; --code-bg: #0f1420; --code-text: #e6e9ef;
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #11141a; --card: #1a1e27; --text: #e7e9ee; --muted: #9aa3b5; --line: #2a303c;
+      --accent: #fb923c; --accent-soft: #2a1d14; --ok: #4ade80; --ok-soft: #14251a;
+      --warn: #facc15; --warn-soft: #29240f; --code-bg: #0b0e14; --code-text: #e6e9ef;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  }
+  main { max-width: 820px; margin: 0 auto; padding: 48px 20px 80px; }
+  header h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.01em; }
+  header p { color: var(--muted); margin: 0 0 4px; }
+  .progress { margin: 24px 0 8px; display: flex; align-items: center; gap: 12px; }
+  .bar { flex: 1; height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; }
+  .bar span { display: block; height: 100%; width: 0; background: var(--ok); transition: width .25s; }
+  .progress small { color: var(--muted); min-width: 90px; text-align: right; }
+  nav { margin: 20px 0 32px; padding: 16px 20px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+  nav ol { margin: 0; padding-left: 20px; }
+  nav a { color: var(--text); text-decoration: none; }
+  nav a:hover { color: var(--accent); }
+  nav .tag { font-size: .75rem; color: var(--muted); margin-left: 6px; }
+  section.step {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 24px 24px 20px; margin: 0 0 20px; position: relative;
+  }
+  section.step.done { border-color: var(--ok); }
+  section.step.done h2 .num { background: var(--ok); }
+  .step h2 { display: flex; align-items: center; gap: 12px; margin: 0 0 4px; font-size: 1.25rem; }
+  .num {
+    flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: #fff;
+    display: grid; place-items: center; font-size: .95rem; font-weight: 600;
+  }
+  .meta { color: var(--muted); font-size: .9rem; margin: 0 0 14px 44px; }
+  .step > *:not(h2):not(.meta) { margin-left: 44px; }
+  .step ol, .step ul { padding-left: 20px; }
+  .step li { margin: 4px 0; }
+  label.check { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--muted); cursor: pointer; font-size: .95rem; }
+  label.check input { width: 18px; height: 18px; accent-color: var(--ok); }
+  code { font: .88em ui-monospace, "SF Mono", Menlo, monospace; background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+  .cmd { position: relative; margin: 10px 0 14px; }
+  .cmd pre {
+    margin: 0; background: var(--code-bg); color: var(--code-text); padding: 14px 16px; padding-right: 80px;
+    border-radius: 8px; overflow-x: auto; font: .88rem/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  .cmd button {
+    position: absolute; top: 8px; right: 8px; border: 1px solid #3a4152; background: #1f2533; color: #cdd3df;
+    font-size: .78rem; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+  }
+  .cmd button:hover { background: #2a3142; }
+  .callout { border-radius: 8px; padding: 12px 14px; margin: 12px 0; font-size: .95rem; }
+  .callout.warn { background: var(--warn-soft); border-left: 3px solid var(--warn); }
+  .callout.ok { background: var(--ok-soft); border-left: 3px solid var(--ok); }
+  .callout.info { background: var(--accent-soft); border-left: 3px solid var(--accent); }
+  .callout strong:first-child { display: block; margin-bottom: 2px; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; margin: 10px 0; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: .82rem; text-transform: uppercase; letter-spacing: .04em; }
+  dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 10px 0; }
+  dl.kv dt { color: var(--muted); }
+  dl.kv dd { margin: 0; }
+  h3 { font-size: 1rem; margin: 18px 0 6px; }
+  a { color: var(--accent); }
+  footer { color: var(--muted); font-size: .85rem; text-align: center; margin-top: 40px; }
+  .later { opacity: .9; border-style: dashed; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>Assistant setup: Claude Haiku 5.5 with App Attest</h1>
+  <p>Steps the code can't do on its own, in order. Run every command from the repository root.</p>
+  <p>Branch <code>feat/claude-haiku-app-attest</code>. Tick each step off as you go; your progress is saved in this browser.</p>
+  <div class="progress"><div class="bar"><span id="bar"></span></div><small id="count">0 of 7 done</small></div>
+</header>
+
+<nav>
+  <ol>
+    <li><a href="#s1">Create the App integration and set the client ID</a><span class="tag">~10 min · needed for TestFlight</span></li>
+    <li><a href="#s2">Confirm App Attest is on for the App ID</a><span class="tag">~5 min</span></li>
+    <li><a href="#s3">Set a spend limit</a><span class="tag">~5 min · strongly recommended</span></li>
+    <li><a href="#s4">Add an API key for the Simulator</a><span class="tag">~5 min · local only</span></li>
+    <li><a href="#s5">Try it on a real iPhone</a><span class="tag">~10 min</span></li>
+    <li><a href="#s6">Re-baseline the evaluation pass marks</a><span class="tag">~20 min · about 30¢</span></li>
+    <li><a href="#s7">Ship a TestFlight build</a><span class="tag">as usual</span></li>
+    <li><a href="#s8">Later: consent screen and privacy labels</a><span class="tag">before App Store review</span></li>
+  </ol>
+</nav>
+
+<!-- 1 -->
+<section class="step" id="s1" data-step>
+  <h2><span class="num">1</span>Create the App integration and set the client ID</h2>
+  <p class="meta">Without this, the assistant stays hidden on every device and in every TestFlight build.</p>
+  <ol>
+    <li>Open the <a href="https://platform.claude.com/keys/app-integrations">App integrations</a> page of the Claude Console and sign in to the organization that should pay for the app's usage.</li>
+    <li>Create a new integration for iOS App Attest with:
+      <dl class="kv">
+        <dt>Apple Team ID</dt><dd><code>M8T74C3QWG</code></dd>
+        <dt>Bundle ID</dt><dd><code>functioncraft.ShiftScheduler</code></dd>
+      </dl>
+    </li>
+    <li>Copy the client ID it gives you. It starts with <code>clid_</code>.</li>
+    <li>Write it into the project:
+      <div class="cmd"><pre>scripts/assistant/set_client_id.sh clid_PASTE_YOURS_HERE</pre><button>Copy</button></div>
+    </li>
+    <li>Check it, then commit the project file:
+      <div class="cmd"><pre>scripts/assistant/check_config.sh</pre><button>Copy</button></div>
+      <div class="cmd"><pre>git add ShiftScheduler.xcodeproj/project.pbxproj
+git commit -m "chore: set the Claude App Attest client ID"</pre><button>Copy</button></div>
+    </li>
+  </ol>
+  <div class="callout info"><strong>The client ID isn't a secret.</strong> It names the integration and ships inside every build, so committing it is fine. It only works for apps that Apple attests as genuine <code>functioncraft.ShiftScheduler</code> builds from your team.</div>
+  <label class="check"><input type="checkbox"> Done</label>
+</section>
+
+<!-- 2 -->
+<section class="step" id="s2" data-step>
+  <h2><span class="num">2</span>Confirm App Attest is on for the App ID</h2>
+  <p class="meta">The code already has the entitlement. Apple also has to allow it for the App ID.</p>
+  <ol>
+    <li>In Xcode, select the <strong>ShiftScheduler</strong> target → <strong>Signing &amp; Capabilities</strong>. You should see <strong>App Attest</strong> listed with no red errors. With automatic signing, Xcode turns the capability on for the App ID when it next signs a build for a device.</li>
+    <li>If Xcode shows a provisioning error instead, open <a href="https://developer.apple.com/account/resources/identifiers/list">Certificates, Identifiers &amp; Profiles → Identifiers</a>, pick <code>functioncraft.ShiftScheduler</code>, tick <strong>App Attest</strong>, save, and build again.</li>
+    <li>After your next archive (step 7), the TestFlight script checks the signed app for the entitlement automatically. You can also check any build by hand:
+      <div class="cmd"><pre>scripts/assistant/check_config.sh build/testflight/ShiftScheduler-&lt;build&gt;.xcarchive</pre><button>Copy</button></div>
+    </li>
+  </ol>
+  <div class="callout info"><strong>Why "production" in Debug builds too?</strong> The entitlement is set to <code>production</code> so device builds from Xcode attest the same way TestFlight and App Store builds do. That way, if it works on your phone from Xcode, it works in TestFlight.</div>
+  <label class="check"><input type="checkbox"> Done</label>
+</section>
+
+<!-- 3 -->
+<section class="step" id="s3" data-step>
+  <h2><span class="num">3</span>Set a spend limit</h2>
+  <p class="meta">With App Attest, every user's chats are billed to your Console organization.</p>
+  <p>Each message costs a fraction of a cent on Haiku 5.5 ($0.10 per million input tokens, $0.50 per million output), but nothing in the app caps how much one person can use it yet.</p>
+  <ol>
+    <li>In the <a href="https://platform.claude.com/">Claude Console</a>, open your organization's settings and find the limits page.</li>
+    <li>Set a monthly spend limit you'd be comfortable hitting. A low limit, such as $10–$20, is plenty during TestFlight.</li>
+    <li>Optional: put the app integration in its own workspace with its own limit, so the app can't use up credit your other work needs.</li>
+  </ol>
+  <div class="callout warn"><strong>When the limit is hit,</strong> requests fail and the assistant shows an error until the next month or until you raise the limit. The rest of the app keeps working.</div>
+  <label class="check"><input type="checkbox"> Done</label>
+</section>
+
+<!-- 4 -->
+<section class="step" id="s4" data-step>
+  <h2><span class="num">4</span>Add an API key for the Simulator</h2>
+  <p class="meta">App Attest can't run in the Simulator, so Debug builds there use an API key from the launch environment instead.</p>
+  <ol>
+    <li>Create a key on the <a href="https://platform.claude.com/settings/keys">API keys</a> page of the Console. Name it something like "ShiftScheduler Simulator". It starts with <code>sk-ant-</code>.</li>
+    <li>Copy the key, then run this. It reads the key from the clipboard, so the key never appears on screen or in your shell history:
+      <div class="cmd"><pre>pbpaste | scripts/assistant/set_simulator_api_key.sh</pre><button>Copy</button></div>
+      The script saves the key in your login Keychain and creates a personal scheme, <strong>ShiftScheduler (Claude key)</strong>, that launches the app with the key. The scheme sits in <code>xcuserdata/</code>, which git ignores; the script refuses to write anywhere that isn't ignored.
+    </li>
+    <li>In Xcode, choose <strong>ShiftScheduler (Claude key)</strong> from the scheme menu, pick a Simulator and press Run. The sparkles button should appear in the bottom corner. Ask it something like "What am I working tomorrow?".</li>
+  </ol>
+  <div class="callout ok"><strong>Safe by design.</strong> Release builds never read the key, even if one is set, and the shared <code>ShiftScheduler</code> scheme is untouched. To undo everything: <code>scripts/assistant/set_simulator_api_key.sh --remove</code></div>
+  <label class="check"><input type="checkbox"> Done</label>
+</section>
+
+<!-- 5 -->
+<section class="step" id="s5" data-step>
+  <h2><span class="num">5</span>Try it on a real iPhone</h2>
+  <p class="meta">This is the first real end-to-end check of App Attest. It needs steps 1 and 2.</p>
+  <ol>
+    <li>Plug in your iPhone, choose the normal <strong>ShiftScheduler</strong> scheme and your phone as the destination, and press Run.</li>
+    <li>Tap the sparkles button and ask a question about your schedule. The first answer takes a moment longer while the phone attests itself; later ones are faster.</li>
+    <li>Then ask for a change, such as switching a shift, and check that the confirmation card appears before anything is written.</li>
+  </ol>
+  <h3>If something's wrong</h3>
+  <table>
+    <tr><th>What you see</th><th>Likely cause</th><th>Fix</th></tr>
+    <tr><td>No sparkles button at all</td><td>No client ID in this build (device), or no key (Simulator)</td><td><code>scripts/assistant/check_config.sh</code>; redo step 1 or 4</td></tr>
+    <tr><td>"This device can't securely connect to the assistant."</td><td>The device doesn't support App Attest</td><td>Use a recent iPhone; Simulators can't attest</td></tr>
+    <tr><td>"The assistant couldn't verify this copy of the app."</td><td>The integration's Team ID or bundle ID doesn't match, or App Attest isn't on for the App ID</td><td>Recheck step 1's values and step 2</td></tr>
+    <tr><td>"You're offline…"</td><td>No network</td><td>Connect and try again</td></tr>
+    <tr><td>Some other error text</td><td>Often the spend limit or a Console-side problem</td><td>Check usage and limits in the Console</td></tr>
+  </table>
+  <label class="check"><input type="checkbox"> Done</label>
+</section>
+
+<!-- 6 -->
+<section class="step" id="s6" data-step>
+  <h2><span class="num">6</span>Re-baseline the evaluation pass marks</h2>
+  <p class="meta">The evaluation suite's pass marks were set for the on-device model. Reset them from three Haiku 5.5 runs.</p>
+  <ol>
+    <li>Run the suite three times and write the new pass marks into the test. It needs the key from step 4 (or <code>ANTHROPIC_API_KEY</code> in your shell) and asks before spending anything:
+      <div class="cmd"><pre>scripts/assistant/run_evals.sh --runs 3 --apply</pre><button>Copy</button></div>
+    </li>
+    <li>Read the score table it prints. Each pass mark is set just under the worst of the three runs, rounded down to the nearest 0.05.</li>
+    <li>Review the change and commit it:
+      <div class="cmd"><pre>git diff ShiftSchedulerTests/Assistant/AssistantEvaluations.swift</pre><button>Copy</button></div>
+      <div class="cmd"><pre>git add ShiftSchedulerTests/Assistant/AssistantEvaluations.swift
+git commit -m "test: set assistant evaluation bars from Haiku 5.5 runs"</pre><button>Copy</button></div>
+    </li>
+  </ol>
+  <div class="callout info"><strong>Cost.</strong> About 10¢ per run, so around 30¢ for three. That's an estimate from the suite's size (48 prompts); the Console's usage page shows the real figure. Full logs and the scores are kept in <code>build/assistant-evals/</code>. Ordinary test runs skip this suite and cost nothing.</div>
+  <div class="callout warn"><strong>If scores look low,</strong> look at the "Missed samples" list in <code>build/assistant-evals/run-N.log</code> before accepting the new marks. The prompts were written for the smaller on-device model, so tightening them may be a better fix than lowering the bar.</div>
+  <label class="check"><input type="checkbox"> Done</label>
+</section>
+
+<!-- 7 -->
+<section class="step" id="s7" data-step>
+  <h2><span class="num">7</span>Ship a TestFlight build</h2>
+  <p class="meta">The TestFlight script now checks the assistant setup for you.</p>
+  <div class="cmd"><pre>scripts/testflight.sh</pre><button>Copy</button></div>
+  <ul>
+    <li>Before archiving, it stops if <code>CLAUDE_CLIENT_ID</code> isn't set.</li>
+    <li>After archiving, it checks that the archived app has the client ID in its Info.plist and is signed with the App Attest entitlement.</li>
+    <li>To ship a build with the assistant deliberately turned off, add <code>--no-assistant</code>.</li>
+  </ul>
+  <p>Once testers have it, open the assistant in the TestFlight build yourself and send one message to confirm it works outside Xcode.</p>
+  <label class="check"><input type="checkbox"> Done</label>
+</section>
+
+<!-- 8 -->
+<section class="step later" id="s8">
+  <h2><span class="num">8</span>Later: consent screen and privacy labels</h2>
+  <p class="meta">Agreed as a follow-up. Needed before you submit to the App Store.</p>
+  <p>The assistant now sends schedule details (shift names, dates, times, locations and what the user types) to Anthropic. Apple's review guidelines (5.1.2) expect apps to say so and get permission before sharing personal data with a third-party AI service.</p>
+  <ul>
+    <li><strong>In the app:</strong> a one-time notice the first time someone opens the assistant, saying what is sent and to whom, with Continue and Not now. Remember the answer, and add a way to change it in Settings.</li>
+    <li><strong>In App Store Connect:</strong> update the App Privacy answers to cover the data the assistant sends, and add a line to your privacy policy.</li>
+  </ul>
+  <p>Ask Claude to build the consent screen when you're ready.</p>
+</section>
+
+<section class="step" id="ref">
+  <h2><span class="num">⌘</span>Script reference</h2>
+  <p class="meta">All in <code>scripts/assistant/</code>. Each one has <code>--help</code>.</p>
+  <table>
+    <tr><th>Script</th><th>What it does</th></tr>
+    <tr><td><code>set_client_id.sh</code></td><td>Sets, shows (<code>--show</code>) or clears (<code>--clear</code>) the <code>CLAUDE_CLIENT_ID</code> build setting.</td></tr>
+    <tr><td><code>set_simulator_api_key.sh</code></td><td>Saves a key to the Keychain and makes the personal "ShiftScheduler (Claude key)" scheme. <code>--remove</code> undoes it.</td></tr>
+    <tr><td><code>check_config.sh</code></td><td>Checks the project, and optionally a built <code>.app</code>, <code>.ipa</code> or <code>.xcarchive</code>. Exits non-zero if something TestFlight needs is missing.</td></tr>
+    <tr><td><code>run_evals.sh</code></td><td>Runs the billed evaluation suite (<code>--runs N</code>), prints scores and suggested pass marks, and writes them with <code>--apply</code>.</td></tr>
+  </table>
+</section>
+
+<footer>ShiftScheduler · assistant on Claude Haiku 5.5 with App Attest</footer>
+</main>
+
+<script>
+  const KEY = "shiftscheduler-assistant-setup";
+  const steps = [...document.querySelectorAll("[data-step]")];
+  const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+  function update() {
+    const done = steps.filter(s => s.querySelector("input").checked).length;
+    steps.forEach(s => s.classList.toggle("done", s.querySelector("input").checked));
+    document.getElementById("bar").style.width = (done / steps.length * 100) + "%";
+    document.getElementById("count").textContent = `${done} of ${steps.length} done`;
+  }
+  steps.forEach(s => {
+    const box = s.querySelector("input");
+    box.checked = !!saved[s.id];
+    box.addEventListener("change", () => { saved[s.id] = box.checked; localStorage.setItem(KEY, JSON.stringify(saved)); update(); });
+  });
+  document.querySelectorAll(".cmd button").forEach(b => b.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(b.previousElementSibling.textContent);
+    b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1200);
+  }));
+  update();
+</script>
+</body>
+</html>

@@ -347,10 +347,33 @@ struct AssistantEvaluationTests {
             "- \(inputs[row]?.promptDescription ?? "<missing>"): \(dates[row]?.rationale ?? "")\n  got: \(responses[row]?.value ?? "")"
         }
         let dateReport = Comment(rawValue: "Wrong dates:\n" + wrongDates.joined(separator: "\n"))
+        let percentPass = result.aggregateValue(.mean(of: Self.evaluation.percentPass))
+        let allPass = result.aggregateValue(.mean(of: Self.evaluation.allPass))
+        let datesCorrect = result.aggregateValue(.mean(of: Self.evaluation.datesCorrect))
+        try Self.recordScores(percentPass: percentPass, allPass: allPass, datesCorrect: datesCorrect)
         // Bars set on 2026-12-02 just under the worst of three on-device runs, to catch
-        // regressions. Re-baseline them from three Claude Haiku 5.5 runs.
-        #expect(result.aggregateValue(.mean(of: Self.evaluation.percentPass)) >= 0.9, report)
-        #expect(result.aggregateValue(.mean(of: Self.evaluation.allPass)) >= 0.85, report)
-        #expect(result.aggregateValue(.mean(of: Self.evaluation.datesCorrect)) >= 0.85, dateReport)
+        // regressions. Re-baseline them from three Claude Haiku 5.5 runs
+        // (scripts/assistant/run_evals.sh --runs 3 --apply).
+        #expect(percentPass >= 0.9, report)
+        #expect(allPass >= 0.85, report)
+        #expect(datesCorrect >= 0.85, dateReport)
+    }
+
+    /// Appends this run's scores as one JSON line to the file named by
+    /// ASSISTANT_EVAL_SCORES_FILE, so scripts/assistant/run_evals.sh can
+    /// compare runs. Does nothing when the variable is unset.
+    private static func recordScores(percentPass: Double, allPass: Double, datesCorrect: Double) throws {
+        guard let path = ProcessInfo.processInfo.environment["ASSISTANT_EVAL_SCORES_FILE"],
+              !path.isEmpty else { return }
+        let line = #"{"percentPass":\#(percentPass),"allPass":\#(allPass),"datesCorrect":\#(datesCorrect)}"# + "\n"
+        let url = URL(fileURLWithPath: path)
+        guard FileManager.default.fileExists(atPath: path) else {
+            try Data(line.utf8).write(to: url)
+            return
+        }
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(line.utf8))
     }
 }
