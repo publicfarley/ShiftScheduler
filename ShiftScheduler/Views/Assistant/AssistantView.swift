@@ -318,41 +318,29 @@ struct AssistantUnavailableView: View {
             Label(title, systemImage: "sparkles")
         } description: {
             Text(detail)
-        } actions: {
-            if reason == .appleIntelligenceNotEnabled {
-                Button("Open Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                        UIApplication.shared.open(url)
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-            }
         }
     }
 
     private var title: String {
         switch reason {
-        case .appleIntelligenceNotEnabled: "Turn On Apple Intelligence"
-        case .modelNotReady: "Getting Ready"
-        case .unsupportedLanguage: "Language Not Supported"
-        case .deviceNotEligible, .available: "Assistant Unavailable"
+        case .notConfigured: "Assistant Not Set Up"
+        case .attestationUnsupported, .available: "Assistant Unavailable"
         }
     }
 
     private var detail: String {
         switch reason {
-        case .appleIntelligenceNotEnabled: "The assistant runs on Apple Intelligence. Turn it on in Settings to use it."
-        case .modelNotReady: "The on-device model is still downloading. Try again shortly."
-        case .unsupportedLanguage: "The assistant doesn't support your device's language yet."
-        case .deviceNotEligible, .available: "This device can't run the on-device assistant."
+        case .notConfigured: "This build of the app isn't set up to use the assistant."
+        case .attestationUnsupported, .available: "This device can't securely connect to the assistant."
         }
     }
 }
 
 // MARK: - Entry point
 
-/// A floating sparkles button that opens the assistant. Hidden when the
-/// device can't run the model.
+/// A floating sparkles button that opens the assistant. Hidden when this
+/// build or device can't reach the model, since there's nothing the user can
+/// do about either.
 struct AssistantButtonModifier: ViewModifier {
     @Environment(\.reduxStore) var store
 
@@ -363,7 +351,7 @@ struct AssistantButtonModifier: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottomTrailing) {
             let assistant = store.state.assistant
-            if let availability = assistant.availability, availability != .deviceNotEligible, !assistant.isPresented {
+            if assistant.availability == .available, !assistant.isPresented {
                 Button {
                     Task { await store.dispatch(action: .assistant(.sheetToggled(true))) }
                 } label: {
@@ -419,9 +407,9 @@ extension View {
         .environment(\.reduxStore, store)
 }
 
-#Preview("Apple Intelligence off") {
+#Preview("Not set up") {
     var state = AppState()
-    state.assistant.availability = .appleIntelligenceNotEnabled
+    state.assistant.availability = .notConfigured
     let store = Store(state: state, reducer: appReducer, services: ServiceContainer.createTestContainer(), middlewares: [])
     return AssistantView()
         .environment(\.reduxStore, store)

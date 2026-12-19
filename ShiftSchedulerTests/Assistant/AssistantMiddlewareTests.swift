@@ -57,11 +57,11 @@ struct AssistantMiddlewareTests {
 
     @Test("Opening an empty chat resets the session and checks availability")
     func openSheet() async {
-        let harness = Self.makeHarness(assistant: MockAssistantService(availability: .appleIntelligenceNotEnabled))
+        let harness = Self.makeHarness(assistant: MockAssistantService(availability: .notConfigured))
         await harness.store.dispatch(action: .assistant(.sheetToggled(true)))
 
         #expect(harness.state.isPresented)
-        #expect(harness.state.availability == .appleIntelligenceNotEnabled)
+        #expect(harness.state.availability == .notConfigured)
         #expect(await harness.assistant.resetCount == 1)
     }
 
@@ -131,12 +131,12 @@ struct AssistantMiddlewareTests {
 
     @Test("A failure becomes a chat message, and an unavailable model updates availability")
     func failureHandling() async {
-        let assistant = MockAssistantService(failure: .unavailable(.modelNotReady))
+        let assistant = MockAssistantService(failure: .unavailable(.attestationUnsupported))
         let harness = Self.makeHarness(assistant: assistant) { $0.assistant.availability = .available }
 
         await harness.store.dispatch(action: .assistant(.send("hi")))
 
-        #expect(harness.state.availability == .modelNotReady)
+        #expect(harness.state.availability == .attestationUnsupported)
         #expect(harness.state.messages.last?.role == .failure)
         #expect(!harness.state.isResponding)
     }

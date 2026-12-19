@@ -1,16 +1,18 @@
 import Foundation
 import FoundationModels
+import ClaudeForFoundationModels
 import OSLog
 
 private nonisolated let logger = Logger(subsystem: "com.shiftscheduler.assistant", category: "AssistantService")
 
-/// Whether the on-device model can be used right now.
+/// Whether the assistant can reach Claude from this build and device.
 nonisolated enum AssistantAvailability: Equatable, Sendable {
     case available
-    case deviceNotEligible
-    case appleIntelligenceNotEnabled
-    case modelNotReady
-    case unsupportedLanguage
+    /// No credential: the App Attest client ID isn't set, or a Simulator run
+    /// has no `ANTHROPIC_API_KEY`.
+    case notConfigured
+    /// The device has no Secure Enclave, so it can't use App Attest.
+    case attestationUnsupported
 }
 
 /// What went wrong with a request, phrased for the user.
@@ -21,6 +23,8 @@ nonisolated enum AssistantError: Error, Equatable, Sendable {
     case rateLimited
     case unsupportedLanguage
     case timeout
+    case offline
+    case attestationFailed
     case toolFailed(String)
     case other(String)
 
@@ -38,6 +42,10 @@ nonisolated enum AssistantError: Error, Equatable, Sendable {
             "The assistant doesn't support this language yet."
         case .timeout:
             "That took too long. Try again."
+        case .offline:
+            "You're offline. Connect to the internet and try again."
+        case .attestationFailed:
+            "The assistant couldn't verify this copy of the app. Try again later."
         case .toolFailed(let detail):
             "I couldn't read your schedule: \(detail)"
         case .other(let detail):
@@ -76,16 +84,22 @@ protocol AssistantServiceProtocol: Sendable {
     func reset() async
 }
 
-/// Owns the `LanguageModelSession`. An actor because the session and its
-/// bookkeeping are shared mutable state touched from several tasks.
+/// Owns the `LanguageModelSession`, which runs on Claude Haiku 5.5 through
+/// the Claude for Foundation Models package. An actor because the session
+/// and its bookkeeping are shared mutable state touched from several tasks.
 actor AssistantService: AssistantServiceProtocol {
+    /// The model behind the assistant.
+    nonisolated static let model = ClaudeModel.haiku5_5
+
     private let clock: AssistantClock
+    private let environment: AssistantEnvironment
     private let inbox = ProposalInbox()
     private var session: LanguageModelSession?
     private var sessionIsMockData: Bool?
 
-    init(clock: AssistantClock = .live) {
+    init(clock: AssistantClock = .live, environment: AssistantEnvironment = .live) {
         self.clock = clock
+        self.environment = environment
     }
 
     nonisolated static let instructions = """
@@ -113,17 +127,7 @@ actor AssistantService: AssistantServiceProtocol {
     // MARK: - Availability
 
     func availability() -> AssistantAvailability {
-        let model = SystemLanguageModel.default
-        switch model.availability {
-        case .available:
-            return model.supportsLocale(clock.locale) ? .available : .unsupportedLanguage
-        case .unavailable(.deviceNotEligible):
-            return .deviceNotEligible
-        case .unavailable(.appleIntelligenceNotEnabled):
-            return .appleIntelligenceNotEnabled
-        case .unavailable:
-            return .modelNotReady
-        }
+        AssistantAuth.availability(environment)
     }
 
     func reset() {
@@ -166,17 +170,12 @@ actor AssistantService: AssistantServiceProtocol {
             if let change = await inbox.take() {
                 await onEvent(.proposed(change))
             }
-        } catch let error as AssistantError {
-            throw error
-        } catch let error as LanguageModelError {
-            throw Self.map(error)
         } catch let error as LanguageModelSession.ToolCallError {
             logger.error("Tool \(error.tool.name) failed: \(error.underlyingError.localizedDescription)")
             throw .toolFailed(error.underlyingError.localizedDescription)
-        } catch is CancellationError {
-            throw .other("Cancelled")
         } catch {
-            throw .other(error.localizedDescription)
+            logger.error("Assistant request failed: \(error.localizedDescription)")
+            throw Self.map(error)
         }
     }
 
@@ -184,9 +183,13 @@ actor AssistantService: AssistantServiceProtocol {
         if let session, sessionIsMockData == sources.isMockData {
             return session
         }
+        guard let auth = AssistantAuth.resolve(environment) else {
+            throw AssistantError.unavailable(.notConfigured)
+        }
         let shiftTypes = (try? await sources.persistence.loadShiftTypes()) ?? []
         let tools = try Self.tools(sources: sources, shiftTypes: shiftTypes, inbox: inbox, clock: clock)
-        let created = LanguageModelSession(tools: tools, instructions: Self.instructions)
+        let model = ClaudeLanguageModel(name: Self.model, auth: auth.mode)
+        let created = LanguageModelSession(model: model, tools: tools, instructions: Self.instructions)
         session = created
         sessionIsMockData = sources.isMockData
         return created
@@ -236,14 +239,36 @@ actor AssistantService: AssistantServiceProtocol {
         }
     }
 
-    private nonisolated static func map(_ error: LanguageModelError) -> AssistantError {
+    /// Turns whatever a request threw into something the user can act on.
+    nonisolated static func map(_ error: any Error) -> AssistantError {
         switch error {
-        case .contextSizeExceeded: .contextFull
-        case .guardrailViolation, .refusal: .blocked
-        case .rateLimited: .rateLimited
-        case .unsupportedLanguageOrLocale: .unsupportedLanguage
-        case .timeout: .timeout
-        default: .other(error.localizedDescription)
+        case let error as AssistantError:
+            error
+        case let error as ClaudeError:
+            switch error {
+            case .missingCredential: .unavailable(.notConfigured)
+            case .attestationUnsupported: .unavailable(.attestationUnsupported)
+            case .attestationFailed: .attestationFailed
+            }
+        case let error as LanguageModelError:
+            switch error {
+            case .contextSizeExceeded: .contextFull
+            case .guardrailViolation, .refusal: .blocked
+            case .rateLimited: .rateLimited
+            case .unsupportedLanguageOrLocale: .unsupportedLanguage
+            case .timeout: .timeout
+            default: .other(error.localizedDescription)
+            }
+        case let error as URLError where offlineCodes.contains(error.code):
+            .offline
+        case is CancellationError:
+            .other("Cancelled")
+        default:
+            .other(error.localizedDescription)
         }
     }
+
+    private nonisolated static let offlineCodes: Set<URLError.Code> = [
+        .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed
+    ]
 }

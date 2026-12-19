@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		6CF40981FF057D4A8DF36295 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 556A5066D9FBDD440A952F17 /* Cocoa.framework */; };
 		9DE6D95F07136A14B5F4D011 /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = 25B4179DD8356CD795E8F77D /* ArgumentParser */; };
+		A1C1A0D00000000000000003 /* ClaudeForFoundationModels in Frameworks */ = {isa = PBXBuildFile; productRef = A1C1A0D00000000000000002 /* ClaudeForFoundationModels */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -122,6 +123,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1C1A0D00000000000000003 /* ClaudeForFoundationModels in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -231,6 +233,9 @@
 				B4B284B02E7682320010D2E9 /* ShiftScheduler */,
 			);
 			name = ShiftScheduler;
+			packageProductDependencies = (
+				A1C1A0D00000000000000002 /* ClaudeForFoundationModels */,
+			);
 			productName = ShiftScheduler;
 			productReference = B4B284AE2E7682320010D2E9 /* ShiftScheduler.app */;
 			productType = "com.apple.product-type.application";
@@ -286,6 +291,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				6F94FAFB4D4D485A07C35A4E /* XCRemoteSwiftPackageReference "swift-argument-parser" */,
+				A1C1A0D00000000000000001 /* XCRemoteSwiftPackageReference "ClaudeForFoundationModels" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = B4B284AF2E7682320010D2E9 /* Products */;
@@ -542,6 +548,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLAUDE_CLIENT_ID = "";
 				CODE_SIGN_ENTITLEMENTS = ShiftScheduler.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -581,6 +588,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLAUDE_CLIENT_ID = "";
 				CODE_SIGN_ENTITLEMENTS = ShiftScheduler.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -709,6 +717,14 @@
 				minimumVersion = 1.3.0;
 			};
 		};
+		A1C1A0D00000000000000001 /* XCRemoteSwiftPackageReference "ClaudeForFoundationModels" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/anthropics/ClaudeForFoundationModels.git";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 0.2.3;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -716,6 +732,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 6F94FAFB4D4D485A07C35A4E /* XCRemoteSwiftPackageReference "swift-argument-parser" */;
 			productName = ArgumentParser;
+		};
+		A1C1A0D00000000000000002 /* ClaudeForFoundationModels */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1C1A0D00000000000000001 /* XCRemoteSwiftPackageReference "ClaudeForFoundationModels" */;
+			productName = ClaudeForFoundationModels;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -1,17 +1,20 @@
 import Testing
 import Foundation
 import FoundationModels
+import ClaudeForFoundationModels
 import Evaluations
 import TabularData
 @testable import ShiftScheduler
 
-/// Scores which tools the on-device model calls, and with what arguments, for
-/// typical requests. The model's output is not deterministic, so this suite is
-/// an evaluation, not a unit test: it only runs when RUN_ASSISTANT_EVALS=1 is
-/// set and Apple Intelligence is available. Re-run it after any change to the
-/// instructions, tools or argument types, and after OS updates.
+/// Scores which tools the assistant's model (Claude Haiku 5.5) calls, and with
+/// what arguments, for typical requests. The model's output is not
+/// deterministic, so this suite is an evaluation, not a unit test: it only
+/// runs when RUN_ASSISTANT_EVALS=1 and ANTHROPIC_API_KEY are both set in the
+/// scheme environment, and each run is billed to that key's workspace.
+/// Re-run it after any change to the instructions, tools, argument types or
+/// model.
 ///
-///     RUN_ASSISTANT_EVALS=1 (scheme environment) → run AssistantEvaluationTests
+///     RUN_ASSISTANT_EVALS=1 ANTHROPIC_API_KEY=… (scheme environment) → run AssistantEvaluationTests
 struct AssistantToolEvaluation: Evaluation {
     let allPass = Metric("Tools All Pass")
     let percentPass = Metric("Tools Percentage Pass")
@@ -20,6 +23,15 @@ struct AssistantToolEvaluation: Evaluation {
 
     var dataset: ArrayLoader<ModelSample<String>> {
         ArrayLoader(samples: Self.samples)
+    }
+
+    /// The app's model, authenticated with the developer key from the
+    /// environment (App Attest can't run in the Simulator).
+    static var model: ClaudeLanguageModel {
+        ClaudeLanguageModel(
+            name: AssistantService.model,
+            auth: .apiKey(ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"] ?? "")
+        )
     }
 
     func subject(from sample: ModelSample<String>) async throws -> ModelSubject<String> {
@@ -31,7 +43,7 @@ struct AssistantToolEvaluation: Evaluation {
             inbox: ProposalInbox(),
             clock: fixture.clock
         )
-        var session = LanguageModelSession(tools: tools, instructions: AssistantService.instructions)
+        var session = LanguageModelSession(model: Self.model, tools: tools, instructions: AssistantService.instructions)
         // The app's own prompt: today's date first, then the user's words.
         // Earlier turns of the same chat, in the same session as in the app,
         // so a sample can check the model looks things up again instead of
@@ -50,13 +62,13 @@ struct AssistantToolEvaluation: Evaluation {
         do {
             reply = try await session.respond(to: prompt).content
         } catch {
-            // In the simulator the first request of a run sometimes fails while
-            // the model's assets load ("UnifiedAssetFramework Code=5000"), so
-            // retry once in a fresh session that keeps any earlier turns. A
+            // A request can fail on a passing network or API error (a 429 or
+            // 529), so retry once in a fresh session that keeps any earlier turns. A
             // second failure is recorded as the reply, so the report says why
             // this sample has no answer.
             do {
                 session = LanguageModelSession(
+                    model: Self.model,
                     tools: tools,
                     transcript: Transcript(entries: session.transcript.prefix(earlierEntries))
                 )
@@ -97,7 +109,7 @@ struct AssistantToolEvaluation: Evaluation {
     static let followUpDay = 2
 
     var evaluators: Evaluators {
-        ToolCallEvaluator(allPass: allPass, percentagePass: percentPass, argumentMatchModel: SystemLanguageModel.default)
+        ToolCallEvaluator(allPass: allPass, percentagePass: percentPass, argumentMatchModel: Self.model)
         // A sample's expected value lists the acceptable resolved dates,
         // separated by "|". A tool output must contain one of them.
         Evaluator { sample, subject in
@@ -310,7 +322,7 @@ enum AssistantEvaluationFixture {
 @Suite(
     "Assistant evaluations",
     .enabled(if: ProcessInfo.processInfo.environment["RUN_ASSISTANT_EVALS"] == "1"),
-    .enabled(if: SystemLanguageModel.default.isAvailable)
+    .enabled(if: !(ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"] ?? "").isEmpty)
 )
 struct AssistantEvaluationTests {
     static let evaluation = AssistantToolEvaluation()
@@ -335,7 +347,8 @@ struct AssistantEvaluationTests {
             "- \(inputs[row]?.promptDescription ?? "<missing>"): \(dates[row]?.rationale ?? "")\n  got: \(responses[row]?.value ?? "")"
         }
         let dateReport = Comment(rawValue: "Wrong dates:\n" + wrongDates.joined(separator: "\n"))
-        // Bars set on 2026-12-02 just under the worst of three runs, to catch regressions.
+        // Bars set on 2026-12-02 just under the worst of three on-device runs, to catch
+        // regressions. Re-baseline them from three Claude Haiku 5.5 runs.
         #expect(result.aggregateValue(.mean(of: Self.evaluation.percentPass)) >= 0.9, report)
         #expect(result.aggregateValue(.mean(of: Self.evaluation.allPass)) >= 0.85, report)
         #expect(result.aggregateValue(.mean(of: Self.evaluation.datesCorrect)) >= 0.85, dateReport)
