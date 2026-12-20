@@ -351,12 +351,11 @@ struct AssistantEvaluationTests {
         let allPass = result.aggregateValue(.mean(of: Self.evaluation.allPass))
         let datesCorrect = result.aggregateValue(.mean(of: Self.evaluation.datesCorrect))
         try Self.recordScores(percentPass: percentPass, allPass: allPass, datesCorrect: datesCorrect)
-        // Bars set on 2026-12-02 just under the worst of three on-device runs, to catch
-        // regressions. Re-baseline them from three Claude Haiku 5.5 runs
-        // (scripts/assistant/run_evals.sh --runs 3 --apply).
-        #expect(percentPass >= 0.9, report)
-        #expect(allPass >= 0.85, report)
-        #expect(datesCorrect >= 0.85, dateReport)
+        // Bars set just under the worst of 3 Claude Haiku 5.5 runs, to catch
+        // regressions. Re-baseline with scripts/assistant/run_evals.sh --runs 3 --apply.
+        #expect(percentPass >= 0.90, report)
+        #expect(allPass >= 0.90, report)
+        #expect(datesCorrect >= 0.95, dateReport)
     }
 
     /// Appends this run's scores as one JSON line to the file named by
