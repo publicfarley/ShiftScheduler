@@ -116,4 +116,32 @@ struct AssistantAuthTests {
     func offline(_ code: URLError.Code) {
         #expect(AssistantService.map(URLError(code)) == .offline)
     }
+
+    @Test(
+        "Raw API errors, such as running out of credit, show a friendly message",
+        arguments: [
+            "invalid_request_error: Your credit balance is too low to access the Anthropic API. (request_id: req_1)",
+            "invalid_request_error: You have reached your specified workspace API usage limits.",
+            "permission_error: Your API key does not have permission to use the specified resource.",
+            "api_error: Internal server error",
+            "not_found_error: model not found"
+        ]
+    )
+    func apiErrorsAreFriendly(_ description: String) {
+        let mapped = AssistantService.map(DescribedError(description: description))
+        #expect(mapped == .serviceUnavailable(description))
+        #expect(mapped.message == "The assistant is temporarily unavailable. Try again later.")
+        #expect(!mapped.message.contains("credit"))
+    }
+
+    @Test("Errors that aren't from the API keep their description")
+    func nonAPIErrorsPassThrough() {
+        let mapped = AssistantService.map(DescribedError(description: "The disk is full"))
+        #expect(mapped == .other("The disk is full"))
+    }
+}
+
+private struct DescribedError: LocalizedError {
+    let description: String
+    var errorDescription: String? { description }
 }

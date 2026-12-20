@@ -25,6 +25,9 @@ nonisolated enum AssistantError: Error, Equatable, Sendable {
     case timeout
     case offline
     case attestationFailed
+    /// The Claude API turned the request down for a reason the user can't
+    /// fix: no credit, a spend limit, a server error. The detail is for logs.
+    case serviceUnavailable(String)
     case toolFailed(String)
     case other(String)
 
@@ -46,6 +49,8 @@ nonisolated enum AssistantError: Error, Equatable, Sendable {
             "You're offline. Connect to the internet and try again."
         case .attestationFailed:
             "The assistant couldn't verify this copy of the app. Try again later."
+        case .serviceUnavailable:
+            "The assistant is temporarily unavailable. Try again later."
         case .toolFailed(let detail):
             "I couldn't read your schedule: \(detail)"
         case .other(let detail):
@@ -174,8 +179,15 @@ actor AssistantService: AssistantServiceProtocol {
             logger.error("Tool \(error.tool.name) failed: \(error.underlyingError.localizedDescription)")
             throw .toolFailed(error.underlyingError.localizedDescription)
         } catch {
-            logger.error("Assistant request failed: \(error.localizedDescription)")
-            throw Self.map(error)
+            let mapped = Self.map(error)
+            if case .serviceUnavailable(let detail) = mapped {
+                // API error text carries no user data, and is what's needed to
+                // tell "out of credit" from "spend limit" in a TestFlight log.
+                logger.error("Claude API refused the request: \(detail, privacy: .public)")
+            } else {
+                logger.error("Assistant request failed: \(error.localizedDescription)")
+            }
+            throw mapped
         }
     }
 
@@ -264,9 +276,21 @@ actor AssistantService: AssistantServiceProtocol {
         case is CancellationError:
             .other("Cancelled")
         default:
-            .other(error.localizedDescription)
+            isAPIError(error.localizedDescription)
+                ? .serviceUnavailable(error.localizedDescription)
+                : .other(error.localizedDescription)
         }
     }
+
+    /// Errors the Claude package doesn't map itself reach the app only as
+    /// text in the API's "<error type>: <message>" form.
+    private nonisolated static func isAPIError(_ description: String) -> Bool {
+        apiErrorTypes.contains { description.hasPrefix("\($0): ") }
+    }
+
+    private nonisolated static let apiErrorTypes = [
+        "invalid_request_error", "permission_error", "not_found_error", "api_error"
+    ]
 
     private nonisolated static let offlineCodes: Set<URLError.Code> = [
         .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed
