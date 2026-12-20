@@ -19,14 +19,14 @@
 #   --apply          Set the test's pass bars just under the worst score seen.
 #   --yes            Don't ask before spending money.
 #   --destination D  xcodebuild destination
-#                    (default: platform=iOS Simulator,name=iPhone 17 Pro,OS=latest).
+#                    (default: platform=iOS Simulator,name=iPhone 18 Pro,OS=latest).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO"
 EVAL_FILE="ShiftSchedulerTests/Assistant/AssistantEvaluations.swift"
 KEYCHAIN_SERVICE="ShiftScheduler.ANTHROPIC_API_KEY"
-DEST='platform=iOS Simulator,name=iPhone 17 Pro,OS=latest'
+DEST='platform=iOS Simulator,name=iPhone 18 Pro,OS=latest'
 RUNS=1
 APPLY=0
 YES=0
@@ -82,6 +82,12 @@ for ((run = 1; run <= RUNS; run++)); do
   set -e
   after="$(wc -l <"$SCORES" | tr -d ' ')"
   if [[ "$after" -le "$before" ]]; then
+    if grep -q "Unable to find a device matching" "$LOG"; then
+      echo "No simulator matches: $DEST" >&2
+      echo "Available iPhone simulators:" >&2
+      xcrun simctl list devices available | grep -E "^-- iOS|iPhone" >&2
+      fail "pass --destination 'platform=iOS Simulator,name=<one above>,OS=<its version>' (nothing was billed)"
+    fi
     tail -30 "$LOG" >&2
     fail "run $run produced no scores (full log: $LOG)"
   fi
