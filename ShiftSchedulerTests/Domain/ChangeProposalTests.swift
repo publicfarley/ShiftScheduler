@@ -80,7 +80,7 @@ struct ChangeProposalTests {
 
     @Test("switchType refuses an empty day, a crowded day, or the same type")
     func switchTypeFailures() {
-        #expect(Self.draft(.switchType, type: "Day") == .failure(.noShift(day: "Fri, Dec 4, 2026")))
+        #expect(Self.draft(.switchType, type: "Day") == .failure(.nothingToSwitch(day: "Fri, Dec 4, 2026", title: "Day")))
         let crowded = [Self.shift(Self.day, id: "a"), Self.shift(Self.night, id: "b")]
         #expect(Self.draft(.switchType, type: "Day", on: crowded) == .failure(.severalShifts(day: "Fri, Dec 4, 2026", titles: ["Day", "Night"])))
         #expect(Self.draft(.switchType, type: "Night", on: [Self.shift(Self.night)]) == .failure(.alreadyThatType(day: "Fri, Dec 4, 2026", title: "Night")))

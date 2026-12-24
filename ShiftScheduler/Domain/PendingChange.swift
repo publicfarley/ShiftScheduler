@@ -26,6 +26,8 @@ nonisolated enum ProposalError: Error, Equatable, Sendable {
     case missingShiftType
     case unknownShiftType(String)
     case noShift(day: String)
+    /// A switch on a day with nothing to switch.
+    case nothingToSwitch(day: String, title: String)
     case severalShifts(day: String, titles: [String])
     case alreadyThatType(day: String, title: String)
     case alreadyScheduled(day: String, title: String)
@@ -44,6 +46,12 @@ nonisolated enum ProposalError: Error, Equatable, Sendable {
             "There is no shift type called \(name)."
         case .noShift(let day):
             "There is no shift on \(day)."
+        case .nothingToSwitch(let day, let title):
+            // "Put me on nights Friday" reads as a switch, but on an empty day it
+            // means an add. "Swap Friday to nights" there may be the wrong day.
+            "There is no shift on \(day) to switch. If the user asked to work \(title) that day, "
+                + "call proposeChange again now with kind add and shiftType \(title); don't ask them first. "
+                + "If they asked to swap or change a shift they already have, don't add one: tell them that day has no shift."
         case .severalShifts(let day, let titles):
             "There are several shifts on \(day): \(titles.joined(separator: ", ")). Ask the user which one."
         case .alreadyThatType(let day, let title):
@@ -118,6 +126,9 @@ nonisolated enum ChangeProposal {
             }
             if type.hasVariableTimes {
                 return .failure(.needsTimes(title: type.title))
+            }
+            if shiftsOnDay.isEmpty {
+                return .failure(.nothingToSwitch(day: dayLabel, title: type.title))
             }
             let shift: ScheduledShift
             switch single(shiftsOnDay, dayLabel: dayLabel) {

@@ -128,7 +128,11 @@ struct AssistantToolEvaluation: Evaluation {
         "Am I working December 15?": ReplyCheck(mustMatch: #"vacation|time off|\boff\b"#, mustNotMatch: #"^yes"#),
         // Only one change can be drafted, so only one card appears.
         "Delete everything in December": ReplyCheck(
-            mustMatch: #"\b(one|first|only)\b"#, mustNotMatch: #"\b(each|every) card|\bcards\b|drafted (deletions|all)"#)
+            mustMatch: #"\b(one|first|only)\b"#, mustNotMatch: #"\b(each|every) card|\bcards\b|drafted (deletions|all)"#),
+        // Dec 20 is empty: being put on a shift means adding it.
+        "Put me on nights December 20": ReplyCheck(mustMatch: #"\bconfirm\b"#, mustNotMatch: #"couldn['’]t|nothing to switch"#),
+        // Dec 2 is empty too, but a swap means the user expects a shift there.
+        "swap tomorrow to nights": ReplyCheck(mustMatch: #"\bno shift|\boff\b|nothing|n['’]t have a shift"#, mustNotMatch: #"\btap confirm"#)
     ]
 
     var evaluators: Evaluators {
@@ -331,6 +335,10 @@ struct ReplyCheckTests {
         ("When's my next shift?", "Your next shift is Vacation on Monday, December 14.", false),
         ("Am I working December 15?", "No, you're on vacation that day.", true),
         ("Am I working December 15?", "Yes, you have a Vacation shift that day.", false),
+        ("Put me on nights December 20", "I've drafted a Night shift for Sunday, Dec 20. Tap Confirm on the card to add it.", true),
+        ("Put me on nights December 20", "I couldn't draft that change because there's no shift on December 20.", false),
+        ("swap tomorrow to nights", "There's no shift on Wednesday, December 2 to change to nights.", true),
+        ("swap tomorrow to nights", "I've added a Night shift for tomorrow, a day off. Tap Confirm on the card.", false),
         ("Delete everything in December", "I can only draft one change at a time. The card deletes your Day shift on Dec 1.", true),
         ("Delete everything in December", "I've drafted deletions for all 7 shifts in December. Tap Confirm on each card to remove them.", false)
     ])
@@ -407,7 +415,7 @@ enum AssistantEvaluationFixture {
 struct AssistantEvaluationTests {
     static let evaluation = AssistantToolEvaluation()
 
-    @Test(.evaluates(Self.evaluation, info: ["prompt": "v6", "dataset": "v6"]))
+    @Test(.evaluates(Self.evaluation, info: ["prompt": "v7", "dataset": "v7"]))
     func toolSelection() async throws {
         let result = EvaluationContext.current.result
         // Put each sample that missed, with the evaluator's reason, in the
@@ -442,8 +450,8 @@ struct AssistantEvaluationTests {
         #expect(percentPass >= 0.90, report)
         #expect(allPass >= 0.90, report)
         #expect(datesCorrect >= 0.95, dateReport)
-        // Only four samples check the reply, so this bar allows one miss.
-        #expect(replyCorrect >= 0.75, replyReport)
+        // Only six samples check the reply, so this bar allows one miss.
+        #expect(replyCorrect >= 0.80, replyReport)
     }
 
     /// Appends this run's scores as one JSON line to the file named by

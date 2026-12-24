@@ -307,6 +307,16 @@ struct AssistantToolsTests {
         #expect(try await delete("saturday").hasPrefix("Drafted:"))
     }
 
+    @Test("Switching an empty day drafts nothing, but says to add when the user wants to work that day")
+    func switchOnEmptyDay() async throws {
+        // "Put me on nights December 20", which the model reads as a switch.
+        let result = try await Self.propose(["kind": "switchType", "day": "December 20", "shiftType": "Night"])
+        #expect(result.drafted == nil)
+        #expect(result.output.hasPrefix("NOTHING was drafted and there is no card to confirm. There is no shift on Sun, Dec 20, 2026 to switch."))
+        #expect(result.output.contains("call proposeChange again now with kind add and shiftType Night"))
+        #expect(result.output.contains("don't add one"))
+    }
+
     @Test("proposeChange refuses undo, which has its own tool")
     func proposeChangeRejectsUndo() async throws {
         let result = try await Self.propose(["kind": "undo", "day": "today", "shiftType": "Day"])
