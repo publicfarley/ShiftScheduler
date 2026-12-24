@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the assistant evaluation suite against Claude Haiku 5.5 and report scores.
 #
-# Each run sends the suite's 48 prompts to Claude and is billed to the key's
+# Each run sends the suite's 52 prompts to Claude and is billed to the key's
 # Console organization: roughly 10 cents a run (an estimate; check the
 # Console's usage page after the first one).
 #
@@ -100,7 +100,7 @@ python3 -I - "$SCORES" "$EVAL_FILE" "$APPLY" <<'PY'
 import json, math, re, sys
 scores_path, eval_file, apply = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 runs = [json.loads(l) for l in open(scores_path) if l.strip()]
-names = ["percentPass", "allPass", "datesCorrect"]
+names = ["percentPass", "allPass", "datesCorrect", "replyCorrect"]
 print(f"{'metric':<14}" + "".join(f"run {i+1:<5}" for i in range(len(runs))) + "worst   suggested bar")
 bars = {}
 for n in names:

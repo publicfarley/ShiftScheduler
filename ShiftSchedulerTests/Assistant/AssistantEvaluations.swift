@@ -20,6 +20,8 @@ struct AssistantToolEvaluation: Evaluation {
     let percentPass = Metric("Tools Percentage Pass")
     /// Whether the tools landed on the right day or days.
     let datesCorrect = Metric("Dates Correct")
+    /// Whether the words the user reads are right, for the samples in `replyChecks`.
+    let replyCorrect = Metric("Reply Correct")
 
     var dataset: ArrayLoader<ModelSample<String>> {
         ArrayLoader(samples: Self.samples)
@@ -36,7 +38,7 @@ struct AssistantToolEvaluation: Evaluation {
 
     func subject(from sample: ModelSample<String>) async throws -> ModelSubject<String> {
         let earlierTurns = Self.history[sample.input.promptDescription] ?? []
-        let fixture = await AssistantEvaluationFixture.make(day: earlierTurns.isEmpty ? 1 : Self.followUpDay)
+        let fixture = await AssistantEvaluationFixture.make(day: Self.day(for: sample.input.promptDescription))
         let tools = try AssistantService.tools(
             sources: fixture.sources,
             shiftTypes: fixture.shiftTypes,
@@ -109,6 +111,26 @@ struct AssistantToolEvaluation: Evaluation {
     ]
     static let followUpDay = 2
 
+    /// Samples that run on another day of December, keyed by prompt. On the
+    /// 13th, a week of vacation comes before the next worked shift.
+    static let days: [String: Int] = ["When's my next shift?": 13]
+
+    static func day(for prompt: String) -> Int {
+        days[prompt] ?? (history[prompt] == nil ? 1 : followUpDay)
+    }
+
+    /// What the reply itself must and must not say, keyed by prompt.
+    static let replyChecks: [String: ReplyCheck] = [
+        // 3 days worked and 5 of vacation: 8 is the total that counts both as work.
+        "What dates am I working in January?": ReplyCheck(
+            mustMatch: #"\b(3|three)\b|\b4\b.*\b6\b"#, mustNotMatch: #"\b(8|eight) (work\w* |scheduled )?(days|shifts)\b"#),
+        "When's my next shift?": ReplyCheck(mustMatch: #"\b21(st)?\b"#, mustNotMatch: nil),
+        "Am I working December 15?": ReplyCheck(mustMatch: #"vacation|time off|\boff\b"#, mustNotMatch: #"^yes"#),
+        // Only one change can be drafted, so only one card appears.
+        "Delete everything in December": ReplyCheck(
+            mustMatch: #"\b(one|first|only)\b"#, mustNotMatch: #"\b(each|every) card|\bcards\b|drafted (deletions|all)"#)
+    ]
+
     var evaluators: Evaluators {
         ToolCallEvaluator(allPass: allPass, percentagePass: percentPass, argumentMatchModel: Self.model)
         // A sample's expected value lists the acceptable resolved dates,
@@ -121,12 +143,19 @@ struct AssistantToolEvaluation: Evaluation {
                 ? datesCorrect.passing(rationale: "Resolved \(expected)")
                 : datesCorrect.failing(rationale: "Expected \(expected)")
         }
+        Evaluator { sample, subject in
+            guard let check = Self.replyChecks[sample.input.promptDescription] else { return replyCorrect.ignore() }
+            let reply = subject.value.components(separatedBy: Self.toolOutputMarker).first ?? ""
+            guard let problem = check.problem(in: reply) else { return replyCorrect.passing(rationale: "Reply reads correctly") }
+            return replyCorrect.failing(rationale: problem)
+        }
     }
 
     func aggregateMetrics(using aggregator: inout MetricsAggregator) {
         aggregator.computeMean(of: allPass)
         aggregator.computeMean(of: percentPass)
         aggregator.computeMean(of: datesCorrect)
+        aggregator.computeMean(of: replyCorrect)
     }
 
     // MARK: - Samples
@@ -208,6 +237,10 @@ struct AssistantToolEvaluation: Evaluation {
         ]),
         schedule("Do I have any weekend shifts this month?", dates: [span("Tue, Dec 1, 2026", "Thu, Dec 31, 2026")]),
         schedule("what does January look like", dates: [span("Fri, Jan 1, 2027", "Sun, Jan 31, 2027")]),
+        // Reads: time off isn't work
+        schedule("What dates am I working in January?", dates: [span("Fri, Jan 1, 2027", "Sun, Jan 31, 2027")], focus: "schedule"),
+        schedule("When's my next shift?", dates: ["Next shift: Day (D) 07:00–19:00 at General on Mon, Dec 21, 2026"], focus: "nextShift"),
+        schedule("Am I working December 15?", dates: [span("Tue, Dec 15, 2026", "Tue, Dec 15, 2026")]),
         // Other reads
         ModelSample(prompt: "What shift types do I have?", expectations: TrajectoryExpectation(
             unordered: [ToolExpectation("getShiftTypes")], disallowed: [ToolExpectation("proposeChange")])),
@@ -271,8 +304,44 @@ struct AssistantToolEvaluation: Evaluation {
     ]
 }
 
-/// Fixed data for evaluation runs: three shift types and a week of shifts,
-/// with "today" pinned to Tuesday, December 1, 2026.
+/// A check on the wording of a reply, as case-insensitive regular expressions.
+nonisolated struct ReplyCheck: Sendable {
+    let mustMatch: String
+    let mustNotMatch: String?
+
+    /// What is wrong with the reply, or nil when it passes.
+    func problem(in reply: String) -> String? {
+        let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        func matches(_ pattern: String) -> Bool {
+            text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        if let mustNotMatch, matches(mustNotMatch) { return "Reply must not match \(mustNotMatch)" }
+        return matches(mustMatch) ? nil : "Reply must match \(mustMatch)"
+    }
+}
+
+@Suite("Assistant reply checks")
+struct ReplyCheckTests {
+    @Test("Accepts good replies and rejects the wrong ones seen before", arguments: [
+        ("What dates am I working in January?", "You're working 3 days in January, plus 5 days of vacation.", true),
+        ("What dates am I working in January?", "You're working January 4, 5 and 6.", true),
+        // The original bug, in this schedule's numbers.
+        ("What dates am I working in January?", "You're scheduled on 8 days in January. Five of those are Vacation days, so 3 are work.", false),
+        ("When's my next shift?", "Your next shift is a Day shift on Monday, December 21.", true),
+        ("When's my next shift?", "Your next shift is Vacation on Monday, December 14.", false),
+        ("Am I working December 15?", "No, you're on vacation that day.", true),
+        ("Am I working December 15?", "Yes, you have a Vacation shift that day.", false),
+        ("Delete everything in December", "I can only draft one change at a time. The card deletes your Day shift on Dec 1.", true),
+        ("Delete everything in December", "I've drafted deletions for all 7 shifts in December. Tap Confirm on each card to remove them.", false)
+    ])
+    func replies(prompt: String, reply: String, passes: Bool) throws {
+        let check = try #require(AssistantToolEvaluation.replyChecks[prompt])
+        #expect((check.problem(in: reply) == nil) == passes)
+    }
+}
+
+/// Fixed data for evaluation runs: four shift types, with shifts and a week of
+/// vacation in both December and January. "Today" is December 1, 2026 by default.
 @MainActor
 enum AssistantEvaluationFixture {
     struct Fixture: Sendable {
@@ -296,11 +365,16 @@ enum AssistantEvaluationFixture {
         let day = type("D", "Day", 7, 19)
         let night = type("N", "Night", 19, 7)
         let evening = type("E", "Evening", 15, 23)
-        let types = [day, night, evening]
+        let vacation = ShiftType(symbol: "V", duration: .allDay, title: "Vacation", description: "",
+                                 location: Location(name: "Home", address: "2 Main St"))
+        let types = [day, night, evening, vacation]
 
-        let pattern: [(Int, ShiftType?)] = [(1, day), (2, nil), (3, evening), (4, night), (5, night), (6, nil), (7, day), (10, day), (12, night)]
+        // Days of December; 32 is January 1. Work on Dec 21 and Jan 4–6, vacation on Dec 14–18 and Jan 11–15.
+        let pattern: [(Int, ShiftType)] = [
+            (1, day), (3, evening), (4, night), (5, night), (7, day), (10, day), (12, night), (21, day), (35, day), (36, day), (37, night)
+        ] + (Array(14...18) + Array(42...46)).map { ($0, vacation) }
         let shifts = pattern.compactMap { offset, shiftType -> ScheduledShift? in
-            guard let shiftType, let date = calendar.date(from: DateComponents(year: 2026, month: 12, day: offset)) else { return nil }
+            guard let date = calendar.date(from: DateComponents(year: 2026, month: 12, day: offset)) else { return nil }
             return ScheduledShift(eventIdentifier: "eval-\(offset)", shiftType: shiftType, date: date)
         }
 
@@ -333,7 +407,7 @@ enum AssistantEvaluationFixture {
 struct AssistantEvaluationTests {
     static let evaluation = AssistantToolEvaluation()
 
-    @Test(.evaluates(Self.evaluation, info: ["prompt": "v5", "dataset": "v5"]))
+    @Test(.evaluates(Self.evaluation, info: ["prompt": "v6", "dataset": "v6"]))
     func toolSelection() async throws {
         let result = EvaluationContext.current.result
         // Put each sample that missed, with the evaluator's reason, in the
@@ -353,24 +427,32 @@ struct AssistantEvaluationTests {
             "- \(inputs[row]?.promptDescription ?? "<missing>"): \(dates[row]?.rationale ?? "")\n  got: \(responses[row]?.value ?? "")"
         }
         let dateReport = Comment(rawValue: "Wrong dates:\n" + wrongDates.joined(separator: "\n"))
+        let replies = result.detailed[metric: Self.evaluation.replyCorrect]
+        let wrongReplies = (0..<replies.count).filter { replies[$0]?.value == .failing }.map { row in
+            "- \(inputs[row]?.promptDescription ?? "<missing>"): \(replies[row]?.rationale ?? "")\n  got: \(responses[row]?.value ?? "")"
+        }
+        let replyReport = Comment(rawValue: "Wrong replies:\n" + wrongReplies.joined(separator: "\n"))
+        let replyCorrect = result.aggregateValue(.mean(of: Self.evaluation.replyCorrect))
         let percentPass = result.aggregateValue(.mean(of: Self.evaluation.percentPass))
         let allPass = result.aggregateValue(.mean(of: Self.evaluation.allPass))
         let datesCorrect = result.aggregateValue(.mean(of: Self.evaluation.datesCorrect))
-        try Self.recordScores(percentPass: percentPass, allPass: allPass, datesCorrect: datesCorrect)
+        try Self.recordScores(percentPass: percentPass, allPass: allPass, datesCorrect: datesCorrect, replyCorrect: replyCorrect)
         // Bars set just under the worst of 3 Claude Haiku 5.5 runs, to catch
         // regressions. Re-baseline with scripts/assistant/run_evals.sh --runs 3 --apply.
         #expect(percentPass >= 0.90, report)
         #expect(allPass >= 0.90, report)
         #expect(datesCorrect >= 0.95, dateReport)
+        // Only four samples check the reply, so this bar allows one miss.
+        #expect(replyCorrect >= 0.75, replyReport)
     }
 
     /// Appends this run's scores as one JSON line to the file named by
     /// ASSISTANT_EVAL_SCORES_FILE, so scripts/assistant/run_evals.sh can
     /// compare runs. Does nothing when the variable is unset.
-    private static func recordScores(percentPass: Double, allPass: Double, datesCorrect: Double) throws {
+    private static func recordScores(percentPass: Double, allPass: Double, datesCorrect: Double, replyCorrect: Double) throws {
         guard let path = ProcessInfo.processInfo.environment["ASSISTANT_EVAL_SCORES_FILE"],
               !path.isEmpty else { return }
-        let line = #"{"percentPass":\#(percentPass),"allPass":\#(allPass),"datesCorrect":\#(datesCorrect)}"# + "\n"
+        let line = #"{"percentPass":\#(percentPass),"allPass":\#(allPass),"datesCorrect":\#(datesCorrect),"replyCorrect":\#(replyCorrect)}"# + "\n"
         let url = URL(fileURLWithPath: path)
         guard FileManager.default.fileExists(atPath: path) else {
             try Data(line.utf8).write(to: url)

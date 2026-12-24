@@ -210,7 +210,7 @@ git commit -m "chore: set the Claude App Attest client ID"</pre><button>Copy</bu
 git commit -m "test: set assistant evaluation bars from Haiku 5.5 runs"</pre><button>Copy</button></div>
     </li>
   </ol>
-  <div class="callout info"><strong>Cost.</strong> About 10¢ per run, so around 30¢ for three. That's an estimate from the suite's size (48 prompts); the Console's usage page shows the real figure. Full logs and the scores are kept in <code>build/assistant-evals/</code>. Ordinary test runs skip this suite and cost nothing.</div>
+  <div class="callout info"><strong>Cost.</strong> About 10¢ per run, so around 30¢ for three. That's an estimate from the suite's size (52 prompts); the Console's usage page shows the real figure. Full logs and the scores are kept in <code>build/assistant-evals/</code>. Ordinary test runs skip this suite and cost nothing.</div>
   <div class="callout warn"><strong>If scores look low,</strong> look at the "Missed samples" list in <code>build/assistant-evals/run-N.log</code> before accepting the new marks. The prompts were written for the smaller on-device model, so tightening them may be a better fix than lowering the bar.</div>
   <label class="check"><input type="checkbox"> Done</label>
 </section>
