@@ -90,7 +90,7 @@ Phase 4E-4: Infrastructure & Docs (6 hours)
   • Add test documentation
 ```
 
-See: [CLAUDE.md](CLAUDE.md) → Phase 4 Priority 4E section
+See: [Redux migration log](docs/archive/redux-migration-log.md) → Phase 4 Priority 4E section
 
 ### After Testing: Production Ready
 - [ ] Final bug fixes from test coverage
@@ -301,11 +301,11 @@ Follow Redux patterns in [CLAUDE.md](CLAUDE.md):
 ## 📞 Questions?
 
 Refer to:
-1. **Redux Architecture:** See [CLAUDE.md](CLAUDE.md) → Redux Architecture section
-2. **Middleware & Services:** See [CLAUDE.md](CLAUDE.md) → Phase 2 & Service Layer
-3. **Phase Progress:** See [CLAUDE.md](CLAUDE.md) → Redux Architecture Migration
+1. **Redux Architecture:** See [CLAUDE.md](CLAUDE.md) → Architecture
+2. **Middleware & Services:** See [CLAUDE.md](CLAUDE.md) → Architecture
+3. **Phase Progress:** See the [Redux migration log](docs/archive/redux-migration-log.md)
 4. **Next Steps:** See [QUICK_START.md](QUICK_START.md)
-5. **Swift 6 Concurrency:** See [CLAUDE.md](CLAUDE.md) → Swift 6 Concurrency & Async/Await
+5. **Swift 6 Concurrency:** See [CLAUDE.md](CLAUDE.md) → Architecture
 
 ---
 
