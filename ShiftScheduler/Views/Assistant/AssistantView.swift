@@ -80,16 +80,22 @@ struct AssistantView: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .dismissKeyboardOnTap()
-            .onChange(of: assistant.messages.count) { scrollToBottom(proxy) }
-            .onChange(of: assistant.streamingText) { scrollToBottom(proxy) }
-            .onChange(of: assistant.pendingChange) { scrollToBottom(proxy) }
+            .onChange(of: assistant.messages.count) { scrollToLatest(proxy) }
+            .onChange(of: assistant.streamingText) { scrollToLatest(proxy) }
+            .onChange(of: assistant.pendingChange) { scrollToLatest(proxy) }
             .safeAreaInset(edge: .bottom) { inputBar }
         }
     }
 
-    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+    /// Scrolls to the end, except after an answer with a card: a calendar can
+    /// be taller than the sheet, so that shows the answer from its first line.
+    private func scrollToLatest(_ proxy: ScrollViewProxy) {
         withAnimation(.easeOut(duration: 0.2)) {
-            proxy.scrollTo("bottom", anchor: .bottom)
+            if !assistant.isResponding, let last = assistant.messages.last, !last.cards.isEmpty {
+                proxy.scrollTo(last.id, anchor: .top)
+            } else {
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
         }
     }
 
@@ -177,25 +183,36 @@ struct ChatBubble: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.leading, 40)
         case .assistant:
-            Group {
-                if isStreaming && message.text.isEmpty {
-                    ProgressView()
-                        .accessibilityLabel("Thinking")
-                } else {
-                    Text(message.text)
+            VStack(alignment: .leading, spacing: 8) {
+                if isStreaming || !message.text.isEmpty {
+                    answer
+                }
+                ForEach(Array(message.cards.enumerated()), id: \.offset) { _, card in
+                    AssistantCardView(card: card)
                 }
             }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 8)
-            .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 18))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, 40)
         case .success, .failure, .info:
             Label(message.text, systemImage: icon)
                 .font(.subheadline)
                 .foregroundStyle(tint)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private var answer: some View {
+        Group {
+            if message.text.isEmpty {
+                ProgressView()
+                    .accessibilityLabel("Thinking")
+            } else {
+                Text(message.text)
+            }
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 8)
+        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 18))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, 40)
     }
 
     private var icon: String {
@@ -394,6 +411,71 @@ extension View {
     state.assistant.append(.assistant, "Here's the change. Tap Confirm to apply it.")
     state.assistant.pendingChange = .switchType(shift: shift, to: day, reason: "swapped with Sam")
 
+    let store = Store(state: state, reducer: appReducer, services: ServiceContainer.createTestContainer(), middlewares: [])
+    return AssistantView()
+        .environment(\.reduxStore, store)
+}
+
+/// January 2027 as in a real schedule: work, two weeks of vacation, days off.
+@MainActor
+private func cardPreviewState(_ messages: (AssistantState, UpcomingShifts, ScheduleDigest, ScheduleDigest, Date, Calendar) -> AssistantState) -> AppState {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let work = Location(name: "Work", address: "1 Main St")
+    func type(_ symbol: String, _ title: String, _ duration: ShiftDuration) -> ShiftType {
+        ShiftType(symbol: symbol, duration: duration, title: title, description: "", location: work)
+    }
+    let morning = ShiftDuration.scheduled(from: HourMinuteTime(hour: 7, minute: 0), to: HourMinuteTime(hour: 15, minute: 0))
+    let evening = ShiftDuration.scheduled(from: HourMinuteTime(hour: 15, minute: 0), to: HourMinuteTime(hour: 23, minute: 0))
+    let holiday = type("DH", "Day Bench On Holiday", morning)
+    let weekend = type("WD", "Generic Weekend Daytime Bench", morning)
+    let day = type("D", "Day Shift", morning)
+    let late = type("E", "Evening Shift", evening)
+    let vacation = type("V", "Vacation", .allDay)
+    func date(_ year: Int, _ month: Int, _ day: Int) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day)) ?? Date(timeIntervalSince1970: 0)
+    }
+    let plan: [(ShiftType, [Int])] = [
+        (holiday, [1]), (weekend, [2, 3, 30, 31]), (day, [4, 5]), (late, [7, 8]), (vacation, Array(11...15) + Array(18...22))
+    ]
+    let shifts = plan.flatMap { type, days in
+        days.map { ScheduledShift(eventIdentifier: "p\($0)", shiftType: type, date: date(2027, 1, $0)) }
+    }
+    let today = date(2026, 12, 24)
+    let month = ScheduleDigest.make(shifts: shifts, range: DayRange(first: date(2027, 1, 1), last: date(2027, 1, 31)), calendar: calendar)
+    let week = ScheduleDigest.make(shifts: shifts, range: DayRange(first: date(2027, 1, 3), last: date(2027, 1, 9)), calendar: calendar)
+    let upcoming = UpcomingShifts.make(shifts: shifts, now: today, calendar: calendar)
+
+    var state = AppState()
+    state.assistant.availability = .available
+    state.assistant = messages(state.assistant, upcoming, month, week, today, calendar)
+    return state
+}
+
+#Preview("Month card") {
+    let state = cardPreviewState { state, _, month, _, today, calendar in
+        var state = state
+        let card = ScheduleCard(month, isFiltered: false, today: today, calendar: calendar, locale: .current)
+        state.append(.user, "What dates am I working in January?")
+        state.append(.assistant, "You're working 9 days in January, plus 10 days of vacation.", cards: [.schedule(card)])
+        return state
+    }
+    let store = Store(state: state, reducer: appReducer, services: ServiceContainer.createTestContainer(), middlewares: [])
+    return AssistantView()
+        .environment(\.reduxStore, store)
+}
+
+#Preview("Next shift and week cards") {
+    let state = cardPreviewState { state, upcoming, _, week, today, calendar in
+        var state = state
+        let next = UpcomingCard.nextShift(upcoming, now: today, calendar: calendar, locale: .current)
+        state.append(.user, "What is my next shift?")
+        state.append(.assistant, "Your next shift is on New Year's Day.", cards: next.map { [.upcoming($0)] } ?? [])
+        state.append(.user, "And the week of January 3?")
+        state.append(.assistant, "You're working 5 days that week.",
+                     cards: [.schedule(ScheduleCard(week, isFiltered: false, today: today, calendar: calendar, locale: .current))])
+        return state
+    }
     let store = Store(state: state, reducer: appReducer, services: ServiceContainer.createTestContainer(), middlewares: [])
     return AssistantView()
         .environment(\.reduxStore, store)

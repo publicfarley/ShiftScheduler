@@ -13,9 +13,13 @@ struct ShiftColorPalette {
             return Color(red: 0.2, green: 0.35, blue: 0.5)
         }
 
-        let hash = shiftType.symbol.hashValue
+        return color(forSymbol: shiftType.symbol)
+    }
+
+    /// The primary color for a shift type known only by its symbol.
+    static func color(forSymbol symbol: String) -> Color {
         let colors = vibrantColorPalette
-        return colors[abs(hash) % colors.count]
+        return colors[Int(symbol.hashValue.magnitude % UInt(colors.count))]
     }
 
     /// Generate a gradient color pair for a shift type

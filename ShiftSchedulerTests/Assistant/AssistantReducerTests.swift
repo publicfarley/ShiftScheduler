@@ -54,6 +54,39 @@ struct AssistantReducerTests {
         #expect(!state.isResponding)
     }
 
+    private static let card: AssistantCard = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let day = Date(timeIntervalSince1970: 0)
+        let digest = ScheduleDigest.make(shifts: [], range: DayRange(first: day, last: day), calendar: calendar)
+        return .schedule(ScheduleCard(digest, isFiltered: false, today: day, calendar: calendar, locale: Locale(identifier: "en_US_POSIX")))
+    }()
+
+    @Test("Cards are attached to the answer they belong to, not the next one")
+    func cards() {
+        let first = Self.reduce(Self.ready(), .send("january"), .responseStreamed("9 days."), .cardsReceived([Self.card]), .responseFinished)
+        #expect(first.messages.last == AssistantMessage(id: 1, role: .assistant, text: "9 days.", cards: [Self.card]))
+
+        let second = Self.reduce(first, .send("thanks"), .responseStreamed("You're welcome."), .responseFinished)
+        #expect(second.messages.last?.cards == [])
+    }
+
+    @Test("A card is kept even if the model writes nothing")
+    func cardWithoutText() {
+        let state = Self.reduce(Self.ready(), .send("january"), .cardsReceived([Self.card]), .responseFinished)
+        #expect(state.messages.last == AssistantMessage(id: 1, role: .assistant, text: "", cards: [Self.card]))
+    }
+
+    @Test("A drafted change or a failure drops the lookup's cards")
+    func cardsDropped() {
+        let drafted = Self.reduce(Self.ready(), .send("switch friday"), .responseStreamed("Ready."), .cardsReceived([Self.card]),
+                                  .changeProposed(Self.change), .responseFinished)
+        #expect(drafted.messages.last?.cards == [])
+        let failed = Self.reduce(Self.ready(), .send("january"), .cardsReceived([Self.card]), .responseFailed(.timeout))
+        #expect(failed.streamingCards.isEmpty)
+        #expect(failed.messages.last?.cards == [])
+    }
+
     @Test("Late events after the response ended are ignored")
     func lateEvents() {
         let finished = Self.reduce(Self.ready(), .send("hi"), .responseFinished)

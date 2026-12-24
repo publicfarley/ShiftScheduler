@@ -16,6 +16,8 @@ struct AssistantMessage: Equatable, Identifiable {
     let id: Int
     let role: Role
     let text: String
+    /// Graphics shown under an assistant answer.
+    var cards: [AssistantCard] = []
 }
 
 /// State for the assistant chat sheet. The chat is not saved: it starts empty
@@ -27,6 +29,8 @@ struct AssistantState: Equatable {
     var messages: [AssistantMessage] = []
     /// The answer streaming in, replaced on every snapshot.
     var streamingText: String? = nil
+    /// Cards for the answer in progress, attached to it when it finishes.
+    var streamingCards: [AssistantCard] = []
     var isResponding: Bool = false
     /// A drafted change awaiting the user's Confirm or Cancel.
     var pendingChange: PendingChange? = nil
@@ -39,8 +43,8 @@ struct AssistantState: Equatable {
         availability == .available && !isResponding && applyingChange == nil
     }
 
-    mutating func append(_ role: AssistantMessage.Role, _ text: String) {
-        messages.append(AssistantMessage(id: nextMessageId, role: role, text: text))
+    mutating func append(_ role: AssistantMessage.Role, _ text: String, cards: [AssistantCard] = []) {
+        messages.append(AssistantMessage(id: nextMessageId, role: role, text: text, cards: cards))
         nextMessageId += 1
     }
 }

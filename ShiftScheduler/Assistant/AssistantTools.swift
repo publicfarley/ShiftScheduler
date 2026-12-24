@@ -29,6 +29,24 @@ actor ProposalInbox {
     }
 }
 
+/// Collects the cards for the lookups made during the current turn, so the
+/// shell can show them under the answer once the response finishes.
+actor CardInbox {
+    private var cards: [AssistantCard] = []
+
+    /// Ignores a card already posted: the model sometimes repeats a lookup.
+    func post(_ card: AssistantCard) {
+        guard !cards.contains(card) else { return }
+        cards.append(card)
+    }
+
+    /// Returns the posted cards in order and clears them.
+    func take() -> [AssistantCard] {
+        defer { cards = [] }
+        return cards
+    }
+}
+
 // MARK: - Day wording
 
 /// How the tools ask the model for days, and how they explain words they
@@ -54,6 +72,14 @@ nonisolated enum DateWording {
 
 // MARK: - getSchedule
 
+/// What the user wants to see, which decides the card under the answer.
+@Generable
+nonisolated enum ScheduleFocus {
+    case schedule
+    case nextShift
+    case nextDayOff
+}
+
 nonisolated struct GetScheduleTool: Tool {
     let name = "getSchedule"
     let description = "Gets the user's shifts and days off for a range of days, with totals per shift type."
@@ -64,11 +90,14 @@ nonisolated struct GetScheduleTool: Tool {
         let days: String
         @Guide(description: "Only these weekdays; empty for all", .maximumCount(7))
         let weekdays: [WeekdayArgument]
+        @Guide(description: "nextShift when the user asks for their next shift, nextDayOff for their next day off, otherwise schedule")
+        let focus: ScheduleFocus
     }
 
     static let maxDays = 366
 
     let calendarService: any CalendarServiceProtocol
+    let cards: CardInbox
     let clock: AssistantClock
 
     @concurrent
@@ -99,12 +128,31 @@ nonisolated struct GetScheduleTool: Tool {
             calendar: calendar
         )
         // A weekday or weekend filter ("my next Saturday shift") would make the next-shift line wrong.
-        var upcoming: String?
+        var upcoming: UpcomingShifts?
         if weekdays.isEmpty {
-            upcoming = try await upcomingLines(for: range)
+            upcoming = try await upcomingShifts(for: range)
         }
+        if let card = card(focus: arguments.focus, digest: digest, upcoming: upcoming, isFiltered: !weekdays.isEmpty) {
+            await cards.post(card)
+        }
+        let upcomingLines = upcoming?.render(now: clock.now(), calendar: calendar, locale: clock.locale)
         let rendered = digest.render(calendar: calendar, locale: clock.locale)
-        return [upcoming, rendered, LookupHint.change].compactMap { $0 }.joined(separator: "\n")
+        return [upcomingLines, rendered, LookupHint.change].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    /// The card for this lookup. A next-shift question that names other days
+    /// ("my next Saturday shift") has no `upcoming`, so it shows the schedule.
+    /// Nil when the user asked for a next shift or day off and there is none.
+    private func card(focus: ScheduleFocus, digest: ScheduleDigest, upcoming: UpcomingShifts?, isFiltered: Bool) -> AssistantCard? {
+        let now = clock.now()
+        switch (focus, upcoming) {
+        case (.nextShift, let upcoming?):
+            return UpcomingCard.nextShift(upcoming, now: now, calendar: clock.calendar, locale: clock.locale).map(AssistantCard.upcoming)
+        case (.nextDayOff, let upcoming?):
+            return UpcomingCard.nextDayOff(upcoming, now: now, calendar: clock.calendar, locale: clock.locale).map(AssistantCard.upcoming)
+        default:
+            return .schedule(ScheduleCard(digest, isFiltered: isFiltered, today: now, calendar: clock.calendar, locale: clock.locale))
+        }
     }
 
     /// The current shift, next shift and next day off, for lookups that start
@@ -112,7 +160,7 @@ nonisolated struct GetScheduleTool: Tool {
     /// Worked out in code from the time now, so "When is my next shift?" never
     /// depends on the model scanning day lines or knowing whether today's
     /// shift is over.
-    private func upcomingLines(for range: DayRange) async throws -> String? {
+    private func upcomingShifts(for range: DayRange) async throws -> UpcomingShifts? {
         let calendar = clock.calendar
         let now = clock.now()
         let today = calendar.startOfDay(for: now)
@@ -121,7 +169,6 @@ nonisolated struct GetScheduleTool: Tool {
         let end = calendar.date(byAdding: .day, value: UpcomingShifts.horizonDays, to: today) ?? today
         let shifts = try await calendarService.loadShifts(from: yesterday, to: end)
         return UpcomingShifts.make(shifts: shifts, now: now, calendar: calendar)
-            .render(now: now, calendar: calendar, locale: clock.locale)
     }
 }
 

@@ -20,11 +20,16 @@ func assistantReducer(state: AssistantState, action: AssistantAction) -> Assista
         state.append(.user, trimmed)
         state.pendingChange = nil
         state.streamingText = ""
+        state.streamingCards = []
         state.isResponding = true
 
     case .responseStreamed(let text):
         guard state.isResponding else { return state }
         state.streamingText = text
+
+    case .cardsReceived(let cards):
+        guard state.isResponding else { return state }
+        state.streamingCards = cards
 
     case .changeProposed(let change):
         guard state.isResponding else { return state }
@@ -32,15 +37,20 @@ func assistantReducer(state: AssistantState, action: AssistantAction) -> Assista
 
     case .responseFinished:
         guard state.isResponding else { return state }
-        if let text = state.streamingText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
-            state.append(.assistant, text)
+        let text = state.streamingText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // A drafted change has its own card; the lookup behind it is noise.
+        let cards = state.pendingChange == nil ? state.streamingCards : []
+        if !text.isEmpty || !cards.isEmpty {
+            state.append(.assistant, text, cards: cards)
         }
         state.streamingText = nil
+        state.streamingCards = []
         state.isResponding = false
 
     case .responseFailed(let error):
         guard state.isResponding else { return state }
         state.streamingText = nil
+        state.streamingCards = []
         state.isResponding = false
         state.pendingChange = nil
         state.append(.failure, error.message)

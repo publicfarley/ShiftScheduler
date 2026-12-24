@@ -63,6 +63,8 @@ nonisolated enum AssistantError: Error, Equatable, Sendable {
 enum AssistantEvent: Equatable, Sendable {
     /// The whole answer so far (each snapshot replaces the last).
     case partial(String)
+    /// Graphics for the schedule lookups behind the answer.
+    case cards([AssistantCard])
     /// A change the model drafted for the user to confirm.
     case proposed(PendingChange)
 }
@@ -99,6 +101,7 @@ actor AssistantService: AssistantServiceProtocol {
     private let clock: AssistantClock
     private let environment: AssistantEnvironment
     private let inbox = ProposalInbox()
+    private let cards = CardInbox()
     private var session: LanguageModelSession?
     private var sessionIsMockData: Bool?
 
@@ -127,7 +130,8 @@ actor AssistantService: AssistantServiceProtocol {
         If the user just says thanks, says hello, or writes something that isn't about their schedule, \
         reply without using tools.
         Only state shifts that a tool returned. If a tool reports a problem, tell the user plainly.
-        Answer in one or two short sentences.
+        The app shows what getSchedule found as a card under your answer, so answer the question in one \
+        short sentence and never list the days or shifts one by one.
         """
 
     // MARK: - Availability
@@ -167,11 +171,16 @@ actor AssistantService: AssistantServiceProtocol {
         onEvent: @escaping @Sendable (AssistantEvent) async -> Void
     ) async throws(AssistantError) {
         _ = await inbox.take()
+        _ = await cards.take()
         do {
             let session = try await currentSession(for: sources)
             let prompt = Self.prompt(for: text, clock: clock, isFollowUp: Self.hasEarlierTurns(session.transcript))
             for try await snapshot in session.streamResponse(to: prompt) {
                 await onEvent(.partial(snapshot.content))
+            }
+            let lookups = await cards.take()
+            if !lookups.isEmpty {
+                await onEvent(.cards(lookups))
             }
             if let change = await inbox.take() {
                 await onEvent(.proposed(change))
@@ -200,7 +209,7 @@ actor AssistantService: AssistantServiceProtocol {
             throw AssistantError.unavailable(.notConfigured)
         }
         let shiftTypes = (try? await sources.persistence.loadShiftTypes()) ?? []
-        let tools = try Self.tools(sources: sources, shiftTypes: shiftTypes, inbox: inbox, clock: clock)
+        let tools = try Self.tools(sources: sources, shiftTypes: shiftTypes, inbox: inbox, cards: cards, clock: clock)
         let model = ClaudeLanguageModel(name: Self.model, auth: auth.mode)
         let created = LanguageModelSession(model: model, tools: tools, instructions: Self.instructions)
         session = created
@@ -214,10 +223,11 @@ actor AssistantService: AssistantServiceProtocol {
         sources: AssistantSources,
         shiftTypes: [ShiftType],
         inbox: ProposalInbox,
+        cards: CardInbox,
         clock: AssistantClock
     ) throws -> [any Tool] {
         [
-            GetScheduleTool(calendarService: sources.calendar, clock: clock),
+            GetScheduleTool(calendarService: sources.calendar, cards: cards, clock: clock),
             GetShiftTypesTool(persistence: sources.persistence),
             GetChangeLogTool(persistence: sources.persistence, clock: clock),
             try ProposeChangeTool(

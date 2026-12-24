@@ -83,6 +83,8 @@ private func condensedActionDescription(for action: AppAction) -> String {
             return "assistant(.send(\(text.count) chars))"
         case .responseStreamed(let text):
             return "assistant(.responseStreamed(\(text.count) chars))"
+        case .cardsReceived(let cards):
+            return "assistant(.cardsReceived(\(cards.count) cards))"
         case .changeProposed:
             return "assistant(.changeProposed)"
         case .responseFailed(let error):

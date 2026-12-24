@@ -36,6 +36,8 @@ func assistantMiddleware(
                 switch event {
                 case .partial(let text):
                     await dispatch(.assistant(.responseStreamed(text)))
+                case .cards(let cards):
+                    await dispatch(.assistant(.cardsReceived(cards)))
                 case .proposed(let change):
                     await dispatch(.assistant(.changeProposed(change)))
                 }
@@ -61,7 +63,7 @@ func assistantMiddleware(
     case .clear:
         await services.assistantService.reset()
 
-    case .sheetToggled(false), .availabilityChecked, .responseStreamed, .changeProposed,
+    case .sheetToggled(false), .availabilityChecked, .responseStreamed, .cardsReceived, .changeProposed,
          .responseFinished, .responseFailed, .cancelChange:
         break
     }

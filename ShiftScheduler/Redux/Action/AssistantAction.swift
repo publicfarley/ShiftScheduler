@@ -8,6 +8,7 @@ enum AssistantAction: Equatable {
     case availabilityChecked(AssistantAvailability)
     case send(String)
     case responseStreamed(String)
+    case cardsReceived([AssistantCard])
     case changeProposed(PendingChange)
     case responseFinished
     case responseFailed(AssistantError)

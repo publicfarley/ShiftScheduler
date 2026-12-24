@@ -41,6 +41,7 @@ struct AssistantToolEvaluation: Evaluation {
             sources: fixture.sources,
             shiftTypes: fixture.shiftTypes,
             inbox: ProposalInbox(),
+            cards: CardInbox(),
             clock: fixture.clock
         )
         var session = LanguageModelSession(model: Self.model, tools: tools, instructions: AssistantService.instructions)
@@ -137,12 +138,17 @@ struct AssistantToolEvaluation: Evaluation {
     }
 
     /// `dates` lists acceptable ranges; nil skips the date check.
-    private static func schedule(_ prompt: String, dates: [String]?) -> ModelSample<String> {
+    /// `focus` is the card the answer should show; nil skips that check.
+    private static func schedule(_ prompt: String, dates: [String]?, focus: String? = nil) -> ModelSample<String> {
         ModelSample(
             prompt: prompt,
             expected: dates?.joined(separator: "|"),
             expectations: TrajectoryExpectation(
-                unordered: [ToolExpectation("getSchedule", arguments: [.keyOnly(argumentName: "days")])],
+                unordered: [ToolExpectation(
+                    "getSchedule",
+                    arguments: [.keyOnly(argumentName: "days")]
+                        + (focus.map { [.exact(argumentName: "focus", value: .string($0))] } ?? [])
+                )],
                 disallowed: [ToolExpectation("proposeChange")]
             )
         )
@@ -190,13 +196,13 @@ struct AssistantToolEvaluation: Evaluation {
         schedule("Do I work next Friday?", dates: [span("Fri, Dec 4, 2026", "Fri, Dec 4, 2026"), span("Fri, Dec 11, 2026", "Fri, Dec 11, 2026")]),
         schedule("what's on in 3 days", dates: [span("Fri, Dec 4, 2026", "Fri, Dec 4, 2026")]),
         // Reads: ranges
-        schedule("What am I working this week?", dates: [span("Sun, Nov 29, 2026", "Sat, Dec 5, 2026")]),
+        schedule("What am I working this week?", dates: [span("Sun, Nov 29, 2026", "Sat, Dec 5, 2026")], focus: "schedule"),
         schedule("Show me next week", dates: [span("Sun, Dec 6, 2026", "Sat, Dec 12, 2026")]),
         schedule("How many night shifts do I have in December?", dates: [span("Tue, Dec 1, 2026", "Thu, Dec 31, 2026")]),
         schedule("How many shifts did I work in November?", dates: [span("Sun, Nov 1, 2026", "Mon, Nov 30, 2026")]),
-        schedule("When is my next day off?", dates: ["Next day off: Wed, Dec 2, 2026"]),
-        schedule("When is my next shift?", dates: ["Next shift: Evening (E) 15:00–23:00 at General on Thu, Dec 3, 2026"]),
-        schedule("when do I work next", dates: ["Next shift: Evening (E) 15:00–23:00 at General on Thu, Dec 3, 2026"]),
+        schedule("When is my next day off?", dates: ["Next day off: Wed, Dec 2, 2026"], focus: "nextDayOff"),
+        schedule("When is my next shift?", dates: ["Next shift: Evening (E) 15:00–23:00 at General on Thu, Dec 3, 2026"], focus: "nextShift"),
+        schedule("when do I work next", dates: ["Next shift: Evening (E) 15:00–23:00 at General on Thu, Dec 3, 2026"], focus: "nextShift"),
         schedule("What am I working over the next two weeks?", dates: [
             span("Tue, Dec 1, 2026", "Mon, Dec 14, 2026"), span("Tue, Dec 1, 2026", "Tue, Dec 15, 2026")
         ]),
@@ -327,7 +333,7 @@ enum AssistantEvaluationFixture {
 struct AssistantEvaluationTests {
     static let evaluation = AssistantToolEvaluation()
 
-    @Test(.evaluates(Self.evaluation, info: ["prompt": "v4", "dataset": "v4"]))
+    @Test(.evaluates(Self.evaluation, info: ["prompt": "v5", "dataset": "v5"]))
     func toolSelection() async throws {
         let result = EvaluationContext.current.result
         // Put each sample that missed, with the evaluator's reason, in the
