@@ -25,6 +25,8 @@ struct UpcomingShiftsTests {
     private static let day = type("D", "Day Shift", 7, 15)
     private static let night = type("N", "Night", 19, 7)
 
+    private static let vacation = ShiftTypeBuilder(symbol: "V", duration: .specified(.allDay), title: "Vacation", location: work).build()
+
     private static func date(_ month: Int, _ day: Int, hour: Int = 0, minute: Int = 0) throws -> Date {
         try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute)))
     }
@@ -98,6 +100,29 @@ struct UpcomingShiftsTests {
         let shifts = [try Self.shift(Self.day, 12, 4, sick: true), try Self.shift(Self.day, 12, 7)]
         let upcoming = UpcomingShifts.make(shifts: shifts, now: try Self.date(12, 3, hour: 12), calendar: Self.calendar)
         #expect(upcoming.next?.shiftID == shifts[1].id)
+    }
+
+    @Test("Time off is not the next shift")
+    func timeOffIsNotNextShift() throws {
+        // The reported schedule: Vacation comes before the next worked shift.
+        let shifts = [try Self.shift(Self.vacation, 12, 4), try Self.shift(Self.vacation, 12, 5), try Self.shift(Self.day, 12, 7)]
+        let upcoming = UpcomingShifts.make(shifts: shifts, now: try Self.date(12, 3, hour: 12), calendar: Self.calendar)
+        #expect(upcoming.next?.shiftID == shifts[2].id)
+    }
+
+    @Test("Time off today is not a shift in progress")
+    func timeOffIsNotCurrent() throws {
+        let shifts = [try Self.shift(Self.vacation, 12, 3)]
+        let upcoming = UpcomingShifts.make(shifts: shifts, now: try Self.date(12, 3, hour: 12), calendar: Self.calendar)
+        #expect(upcoming.current == nil)
+        #expect(upcoming.next == nil)
+    }
+
+    @Test("A vacation day counts as the next day off")
+    func timeOffIsDayOff() throws {
+        let shifts = [try Self.shift(Self.day, 12, 3), try Self.shift(Self.vacation, 12, 4)]
+        let output = Self.render(shifts, now: try Self.date(12, 3, hour: 6))
+        #expect(output.hasSuffix("Next day off: Fri, Dec 4, 2026 (tomorrow), Vacation"))
     }
 
     @Test("With nothing ahead, it says so up to the horizon")

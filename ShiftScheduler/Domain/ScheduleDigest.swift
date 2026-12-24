@@ -14,12 +14,27 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
         let hours: String
         let location: String?
         let isSickDay: Bool
+        /// Vacation, Leave and the like: on the calendar, but not worked.
+        let isTimeOff: Bool
     }
 
     struct Day: Equatable, Sendable {
         let date: Date
         let entries: [Entry]
         var isOff: Bool { entries.isEmpty }
+        var kind: Kind {
+            if isOff { return .off }
+            return entries.allSatisfy(\.isTimeOff) ? .timeOff : .working
+        }
+
+        enum Kind: Equatable, Sendable {
+            /// At least one shift to work.
+            case working
+            /// Only time off, such as Vacation or Leave.
+            case timeOff
+            /// Nothing scheduled.
+            case off
+        }
     }
 
     struct Total: Equatable, Sendable {
@@ -30,11 +45,17 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
 
     let range: DayRange
     let days: [Day]
-    /// Highest count first, then by title.
+    /// Shifts to work, by type. Highest count first, then by title.
     let totals: [Total]
+    /// Time off by type, in the same order. Kept out of `totals` so a vacation
+    /// day is never counted as a shift.
+    let timeOffTotals: [Total]
 
+    /// Days with nothing scheduled; time off is counted separately.
     var dayOffCount: Int { days.filter(\.isOff).count }
-    var shiftCount: Int { days.reduce(0) { $0 + $1.entries.count } }
+    var workingDayCount: Int { days.filter { $0.kind == .working }.count }
+    var timeOffDayCount: Int { days.filter { $0.kind == .timeOff }.count }
+    var shiftCount: Int { totals.reduce(0) { $0 + $1.count } }
 
     /// Builds the digest. When `weekdays` is non-empty, only those weekdays
     /// appear and count.
@@ -54,28 +75,38 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
             return Day(date: day, entries: starting.map(entry))
         }
 
+        let entries = days.flatMap(\.entries)
+        return ScheduleDigest(
+            range: range,
+            days: days,
+            totals: totals(of: entries.filter { !$0.isTimeOff }),
+            timeOffTotals: totals(of: entries.filter(\.isTimeOff))
+        )
+    }
+
+    private static func totals(of entries: [Entry]) -> [Total] {
         var counts: [String: Total] = [:]
-        for entry in days.flatMap(\.entries) {
+        for entry in entries {
             let key = entry.symbol + "\u{1F}" + entry.title
             let existing = counts[key]?.count ?? 0
             counts[key] = Total(title: entry.title, symbol: entry.symbol, count: existing + 1)
         }
-        let totals = counts.values.sorted {
+        return counts.values.sorted {
             $0.count != $1.count ? $0.count > $1.count : $0.title < $1.title
         }
-        return ScheduleDigest(range: range, days: days, totals: totals)
     }
 
-    private static func entry(for shift: ScheduledShift) -> Entry {
+    static func entry(for shift: ScheduledShift) -> Entry {
         guard let type = shift.shiftType else {
-            return Entry(title: "Unknown shift", symbol: "?", hours: "", location: nil, isSickDay: shift.isSickDay)
+            return Entry(title: "Unknown shift", symbol: "?", hours: "", location: nil, isSickDay: shift.isSickDay, isTimeOff: false)
         }
         return Entry(
             title: type.title,
             symbol: type.symbol,
             hours: hours(type.duration),
             location: type.location.name.isEmpty ? nil : type.location.name,
-            isSickDay: shift.isSickDay
+            isSickDay: shift.isSickDay,
+            isTimeOff: type.isTimeOff
         )
     }
 
@@ -99,7 +130,7 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
     // MARK: - Rendering
 
     /// Plain text: the range, each shift type described once, the working
-    /// days by symbol ("Thu, Dec 3 E") and the days off, each on one line,
+    /// days by symbol ("Thu, Dec 3 E"), any time off and the days off, each on one line,
     /// then totals, overall and per type. Describing each type once keeps a
     /// month to a few hundred tokens for the on-device model, and grouping
     /// the days in code means the model copies a list instead of picking days
@@ -118,7 +149,7 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
                 lines.append("Shift types: " + legend.map { "\($0.symbol) = \($0.kind)" }.joined(separator: "; "))
             }
             let symbols = Set(legend.map(\.symbol))
-            let working = days.filter { !$0.isOff }.map { day in
+            let described = { (day: Day) -> String in
                 let label = Self.shortDayLabel(day.date, calendar: calendar, locale: locale)
                 let shifts = day.entries.map { entry in
                     let shift = symbols.contains(entry.symbol) ? entry.symbol : Self.describe(entry)
@@ -126,19 +157,29 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
                 }.joined(separator: " + ")
                 return "\(label) \(shifts)"
             }
+            let working = days.filter { $0.kind == .working }.map(described)
+            let timeOff = days.filter { $0.kind == .timeOff }.map(described)
             let off = days.filter(\.isOff).map { Self.shortDayLabel($0.date, calendar: calendar, locale: locale) }
             lines.append("Working (\(Self.count(working.count, "day"))): \(Self.list(working))")
+            if !timeOff.isEmpty {
+                lines.append("Time off, not working (\(Self.count(timeOff.count, "day"))): \(Self.list(timeOff))")
+            }
             lines.append("Off (\(Self.count(off.count, "day"))): \(Self.list(off))")
         } else {
             lines.append("Daily list left out for ranges over \(maxDayLines) days.")
         }
 
-        let totals = totals.map { "\($0.title) (\($0.symbol)) \($0.count)" }
+        let describeTotal = { (total: Total) in "\(total.title) (\(total.symbol)) \(total.count)" }
+        let totals = totals.map(describeTotal)
         // The overall count is worked out here too, so the model never adds up.
         let shiftsPart = totals.isEmpty
             ? "no shifts"
             : "\(Self.count(shiftCount, "shift")): " + totals.joined(separator: ", ")
-        lines.append("Totals: \(shiftsPart); days off \(dayOffCount)")
+        let timeOffCount = timeOffTotals.reduce(0) { $0 + $1.count }
+        let timeOffPart = timeOffTotals.isEmpty
+            ? ""
+            : "; time off \(timeOffCount): " + timeOffTotals.map(describeTotal).joined(separator: ", ")
+        lines.append("Totals: \(shiftsPart)\(timeOffPart); days off \(dayOffCount)")
         return lines.joined(separator: "\n")
     }
 
@@ -181,7 +222,7 @@ nonisolated struct ScheduleDigest: Equatable, Sendable {
     }
 
     /// "Day (D) 07:00–19:00 at General".
-    private static func describe(_ entry: Entry) -> String {
+    static func describe(_ entry: Entry) -> String {
         var text = "\(entry.title) (\(entry.symbol))"
         if !entry.hours.isEmpty { text += " \(entry.hours)" }
         if let location = entry.location { text += " at \(location)" }

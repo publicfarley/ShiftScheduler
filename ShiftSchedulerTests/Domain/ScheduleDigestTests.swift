@@ -32,6 +32,8 @@ struct ScheduleDigestTests {
         location: LocationBuilder(name: "", address: "").build()
     ).build()
 
+    private static let vacation = ShiftTypeBuilder(symbol: "V", duration: .specified(.allDay), title: "Vacation", location: general).build()
+
     private static func date(_ month: Int, _ day: Int, hour: Int = 0) throws -> Date {
         try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour)))
     }
@@ -71,9 +73,9 @@ struct ScheduleDigestTests {
         let digest = ScheduleDigest.make(shifts: shifts, range: try Self.week(), calendar: Self.calendar)
         #expect(digest.totals == [
             .init(title: "Night", symbol: "N", count: 2),
-            .init(title: "Day", symbol: "D", count: 1),
-            .init(title: "Training", symbol: "T", count: 1)
+            .init(title: "Day", symbol: "D", count: 1)
         ])
+        #expect(digest.timeOffTotals == [.init(title: "Training", symbol: "T", count: 1)])
     }
 
     @Test("Shifts outside the range are ignored")
@@ -110,10 +112,38 @@ struct ScheduleDigestTests {
         #expect(text == """
         Tue, Dec 1, 2026 to Sun, Dec 6, 2026 (6 days)
         Shift types: D = Day 07:00–19:00 at General; T = Training All day; N = Night 19:00–07:30 at General; ? = Unknown shift
-        Working (5 days): Tue, Dec 1 D [sick]; Wed, Dec 2 T; Thu, Dec 3 N; Fri, Dec 4 ?; Sun, Dec 6 D + N
+        Working (4 days): Tue, Dec 1 D [sick]; Thu, Dec 3 N; Fri, Dec 4 ?; Sun, Dec 6 D + N
+        Time off, not working (1 day): Wed, Dec 2 T
         Off (1 day): Sat, Dec 5
-        Totals: 6 shifts: Day (D) 2, Night (N) 2, Training (T) 1, Unknown shift (?) 1; days off 1
+        Totals: 5 shifts: Day (D) 2, Night (N) 2, Unknown shift (?) 1; time off 1: Training (T) 1; days off 1
         """)
+    }
+
+    @Test("All-day types are time off: not counted as shifts, working days or unscheduled days")
+    func timeOff() throws {
+        let shifts = [
+            try Self.shift(Self.day, 12, 1),
+            try Self.shift(Self.vacation, 12, 2),
+            try Self.shift(Self.vacation, 12, 3)
+        ]
+        let digest = ScheduleDigest.make(shifts: shifts, range: try Self.week(), calendar: Self.calendar)
+
+        #expect(digest.days.prefix(4).map(\.kind) == [.working, .timeOff, .timeOff, .off])
+        #expect(digest.shiftCount == 1)
+        #expect(digest.workingDayCount == 1)
+        #expect(digest.timeOffDayCount == 2)
+        #expect(digest.dayOffCount == 4)
+        #expect(digest.totals == [.init(title: "Day", symbol: "D", count: 1)])
+        #expect(digest.timeOffTotals == [.init(title: "Vacation", symbol: "V", count: 2)])
+    }
+
+    @Test("A day with both time off and a shift is a working day")
+    func shiftDuringTimeOff() throws {
+        let shifts = [try Self.shift(Self.vacation, 12, 1), try Self.shift(Self.night, 12, 1, hour: 19)]
+        let digest = ScheduleDigest.make(shifts: shifts, range: try Self.week(), calendar: Self.calendar)
+        #expect(digest.days.first?.kind == .working)
+        #expect(digest.shiftCount == 1)
+        #expect(digest.timeOffDayCount == 0)
     }
 
     @Test("Render spells out shifts whose symbol stands for more than one kind of shift")

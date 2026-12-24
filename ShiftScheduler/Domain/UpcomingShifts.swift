@@ -13,7 +13,8 @@ nonisolated struct UpcomingShifts: Equatable, Sendable {
     /// from this nonisolated value.
     struct Occurrence: Equatable, Sendable {
         let shiftID: UUID
-        let summary: String
+        let entry: ScheduleDigest.Entry
+        var summary: String { ScheduleDigest.describe(entry) }
         let start: Date
         let end: Date
     }
@@ -22,8 +23,10 @@ nonisolated struct UpcomingShifts: Equatable, Sendable {
     let current: Occurrence?
     /// The first shift that starts after now.
     let next: Occurrence?
-    /// The first day, from today on, with no shifts.
+    /// The first day, from today on, with no shifts to work.
     let nextDayOff: Date?
+    /// The time off on that day ("Vacation"), or nil when nothing is scheduled.
+    let nextDayOffReason: String?
     /// The last day searched.
     let horizon: Date
 
@@ -36,16 +39,16 @@ nonisolated struct UpcomingShifts: Equatable, Sendable {
         let today = calendar.startOfDay(for: now)
         let horizon = calendar.date(byAdding: .day, value: max(horizonDays - 1, 0), to: today) ?? today
 
-        // Sick days aren't worked, so they're neither current nor next.
+        // Sick days and time off aren't worked, so they're neither current nor next.
         let worked = shifts
-            .filter { !$0.isSickDay }
+            .filter { !$0.isSickDay && !isTimeOff($0) }
             .map { occurrence(of: $0, calendar: calendar) }
             .filter { $0.end > now && calendar.startOfDay(for: $0.start) <= horizon }
             .sorted { $0.start < $1.start }
         let current = worked.first { $0.start <= now }
         let next = worked.first { $0.start > now }
 
-        let busyDays = Set(shifts.map { calendar.startOfDay(for: $0.date) })
+        let busyDays = Set(shifts.filter { !isTimeOff($0) }.map { calendar.startOfDay(for: $0.date) })
         var nextDayOff: Date?
         var day = today
         while day <= horizon {
@@ -56,7 +59,14 @@ nonisolated struct UpcomingShifts: Equatable, Sendable {
             guard let following = calendar.date(byAdding: .day, value: 1, to: day) else { break }
             day = following
         }
-        return UpcomingShifts(current: current, next: next, nextDayOff: nextDayOff, horizon: horizon)
+        let reason = nextDayOff.flatMap { dayOff in
+            shifts.first { calendar.isDate($0.date, inSameDayAs: dayOff) }?.shiftType?.title
+        }
+        return UpcomingShifts(current: current, next: next, nextDayOff: nextDayOff, nextDayOffReason: reason, horizon: horizon)
+    }
+
+    private static func isTimeOff(_ shift: ScheduledShift) -> Bool {
+        shift.shiftType?.isTimeOff ?? false
     }
 
     /// When a shift actually runs: its type's hours on the day it starts.
@@ -64,10 +74,10 @@ nonisolated struct UpcomingShifts: Equatable, Sendable {
     /// takes the whole day.
     static func occurrence(of shift: ScheduledShift, calendar: Calendar) -> Occurrence {
         let day = calendar.startOfDay(for: shift.date)
-        let summary = ScheduleDigest.summary(of: shift)
+        let entry = ScheduleDigest.entry(for: shift)
         let nextDay = calendar.date(byAdding: .day, value: 1, to: day) ?? day
         guard case .scheduled(let from, let to)? = shift.shiftType?.duration else {
-            return Occurrence(shiftID: shift.id, summary: summary, start: day, end: nextDay)
+            return Occurrence(shiftID: shift.id, entry: entry, start: day, end: nextDay)
         }
         func at(_ time: HourMinuteTime, on base: Date) -> Date {
             calendar.date(byAdding: DateComponents(hour: time.hour, minute: time.minute), to: base) ?? base
@@ -75,7 +85,7 @@ nonisolated struct UpcomingShifts: Equatable, Sendable {
         let start = at(from, on: day)
         var end = at(to, on: day)
         if end <= start { end = at(to, on: nextDay) }
-        return Occurrence(shiftID: shift.id, summary: summary, start: start, end: end)
+        return Occurrence(shiftID: shift.id, entry: entry, start: start, end: end)
     }
 
     // MARK: - Rendering
@@ -107,7 +117,7 @@ nonisolated struct UpcomingShifts: Equatable, Sendable {
             lines.append("Next shift: none scheduled through \(horizonLabel)")
         }
         if let nextDayOff {
-            lines.append("Next day off: \(day(nextDayOff))")
+            lines.append("Next day off: \(day(nextDayOff))" + (nextDayOffReason.map { ", \($0)" } ?? ""))
         } else {
             lines.append("Next day off: none through \(horizonLabel)")
         }

@@ -116,6 +116,7 @@ actor AssistantService: AssistantServiceProtocol {
         or how many shifts there are. \
         For open questions like the next shift or the next day off, look at "next 30 days" and answer \
         from its "Next shift" or "Next day off" line, which already accounts for the time now. \
+        Vacation, Leave and other time off are not work: never count or list them as shifts or working days. \
         Use getShiftTypes for shift types and their hours. Use getChangeLog only when the user asks what changed.
         To add, switch, cancel or delete a shift, call proposeChange; picking up a shift means add, \
         cancelling means delete. \

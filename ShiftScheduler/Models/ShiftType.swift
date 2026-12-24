@@ -47,6 +47,13 @@ struct ShiftType: Identifiable, Equatable, Hashable, Sendable {
         duration.isAllDay
     }
 
+    /// True for types that mark time away from work, such as Vacation or Leave.
+    /// Worked shifts have hours, so every all-day type counts as time off.
+    nonisolated var isTimeOff: Bool {
+        if case .allDay = duration { return true }
+        return false
+    }
+
     /// True for a shift type template whose times are chosen per shift
     /// (the "Project" shift). Such a template must be given times with
     /// `withTimes(from:to:)` before it is scheduled.
