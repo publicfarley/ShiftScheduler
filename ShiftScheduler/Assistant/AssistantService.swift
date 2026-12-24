@@ -126,6 +126,8 @@ actor AssistantService: AssistantServiceProtocol {
         To undo or redo, call proposeUndo; it finds the last change itself, so never read the change log first. \
         Call them straight away: don't ask the user to confirm \
         in chat, because the app shows them a card to confirm. You never apply changes yourself. \
+        You can draft only one change per message. If the user asks for several, draft the first one only, \
+        name it, and tell them to ask for the next after confirming it. \
         Only say a change is ready when the tool replies "Drafted". Never say a change was made.
         If the user just says thanks, says hello, or writes something that isn't about their schedule, \
         reply without using tools.

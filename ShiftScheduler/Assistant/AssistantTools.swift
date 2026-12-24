@@ -16,16 +16,21 @@ nonisolated struct AssistantClock: Sendable {
 /// Holds the change the model drafted during the current turn, so the shell
 /// can show a confirmation card once the response finishes.
 actor ProposalInbox {
-    private var latest: PendingChange?
+    private var drafted: PendingChange?
 
-    func post(_ change: PendingChange) {
-        latest = change
+    /// Keeps the first change drafted in a turn, since the app shows a single
+    /// card. Returns the change on the card, which differs from `change` when
+    /// an earlier one is already waiting.
+    func post(_ change: PendingChange) -> PendingChange {
+        let kept = drafted ?? change
+        drafted = kept
+        return kept
     }
 
     /// Returns the drafted change, if any, and clears it.
     func take() -> PendingChange? {
-        defer { latest = nil }
-        return latest
+        defer { drafted = nil }
+        return drafted
     }
 }
 
@@ -238,8 +243,13 @@ nonisolated private func report(
 ) async -> String {
     switch result {
     case .success(let change):
-        await inbox.post(change)
-        let summary = AssistantFormatting.describe(change, calendar: clock.calendar, locale: clock.locale)
+        let onCard = await inbox.post(change)
+        let summary = AssistantFormatting.describe(onCard, calendar: clock.calendar, locale: clock.locale)
+        guard onCard == change else {
+            return "NOTHING was drafted for this one. Only one change can be drafted at a time. "
+                + "The only card is: \(summary). Tell the user that is the only change on the card, "
+                + "and to ask for the next one after confirming or cancelling it."
+        }
         return "Drafted: \(summary). Not applied yet. Tell the user to tap Confirm on the card to apply it."
     case .failure(let error):
         return "NOTHING was drafted and there is no card to confirm. \(error.message)"

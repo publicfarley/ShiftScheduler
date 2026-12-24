@@ -280,6 +280,33 @@ struct AssistantToolsTests {
         #expect(result.drafted == .add(date: try Self.date(12, 20), shiftType: Self.night, notes: nil))
     }
 
+    @Test("Only the first change in a message is drafted, and the refusal names the one on the card")
+    func oneDraftPerMessage() async throws {
+        let friday = try Self.shift(Self.night, 12, 4, id: "fri")
+        let saturday = try Self.shift(Self.night, 12, 5, id: "sat")
+        let inbox = ProposalInbox()
+        let tool = try ProposeChangeTool(
+            shiftTypes: [Self.day, Self.night],
+            calendarService: Self.calendarService([friday, saturday]),
+            inbox: inbox,
+            clock: try Self.clock()
+        )
+        func delete(_ day: String) async throws -> String {
+            try await tool.call(arguments: GeneratedContent(properties: ["kind": "delete", "day": day, "shiftType": "Night"]))
+        }
+
+        #expect(try await delete("friday").hasPrefix("Drafted: Delete Night on Fri, Dec 4, 2026."))
+        let second = try await delete("saturday")
+        #expect(second.hasPrefix("NOTHING was drafted for this one."))
+        #expect(second.contains("The only card is: Delete Night on Fri, Dec 4, 2026."))
+        // Repeating the same draft isn't a second change.
+        #expect(try await delete("friday").hasPrefix("Drafted:"))
+        #expect(await inbox.take() == .delete(shift: friday, reason: nil))
+
+        // The next message starts afresh.
+        #expect(try await delete("saturday").hasPrefix("Drafted:"))
+    }
+
     @Test("proposeChange refuses undo, which has its own tool")
     func proposeChangeRejectsUndo() async throws {
         let result = try await Self.propose(["kind": "undo", "day": "today", "shiftType": "Day"])
