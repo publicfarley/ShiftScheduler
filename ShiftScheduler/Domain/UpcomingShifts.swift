@@ -96,32 +96,41 @@ nonisolated struct UpcomingShifts: Equatable, Sendable {
     func render(now: Date, calendar: Calendar, locale: Locale) -> String {
         let horizonLabel = ScheduleDigest.dayLabel(horizon, calendar: calendar, locale: locale)
         func day(_ date: Date) -> String {
-            let label = ScheduleDigest.dayLabel(date, calendar: calendar, locale: locale)
-            let today = calendar.startOfDay(for: now)
-            let days = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: date)).day ?? 0
-            switch days {
-            case 0: return "\(label) (today)"
-            case 1: return "\(label) (tomorrow)"
-            case 2...: return "\(label) (in \(days) days)"
-            default: return label
-            }
+            Self.relativeDay(date, now: now, calendar: calendar, locale: locale)
         }
         var lines: [String] = []
         if let current {
             lines.append("Current shift: \(current.summary), in progress until "
                 + "\(Self.time(current.end, calendar: calendar)) on \(day(current.end))")
         }
-        if let next {
-            lines.append("Next shift: \(next.summary) on \(day(next.start))")
-        } else {
-            lines.append("Next shift: none scheduled through \(horizonLabel)")
-        }
+        lines.append(renderNext(label: "Next shift", now: now, calendar: calendar, locale: locale))
         if let nextDayOff {
             lines.append("Next day off: \(day(nextDayOff))" + (nextDayOffReason.map { ", \($0)" } ?? ""))
         } else {
             lines.append("Next day off: none through \(horizonLabel)")
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// The next-shift line alone, under a label such as "Next Night shift".
+    func renderNext(label: String, now: Date, calendar: Calendar, locale: Locale) -> String {
+        guard let next else {
+            return "\(label): none scheduled through \(ScheduleDigest.dayLabel(horizon, calendar: calendar, locale: locale))"
+        }
+        return "\(label): \(next.summary) on \(Self.relativeDay(next.start, now: now, calendar: calendar, locale: locale))"
+    }
+
+    /// "Fri, Dec 4, 2026 (tomorrow)"
+    private static func relativeDay(_ date: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
+        let label = ScheduleDigest.dayLabel(date, calendar: calendar, locale: locale)
+        let today = calendar.startOfDay(for: now)
+        let days = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: date)).day ?? 0
+        return switch days {
+        case 0: "\(label) (today)"
+        case 1: "\(label) (tomorrow)"
+        case 2...: "\(label) (in \(days) days)"
+        default: label
+        }
     }
 
     private static func time(_ date: Date, calendar: Calendar) -> String {

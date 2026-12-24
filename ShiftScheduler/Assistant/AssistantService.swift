@@ -119,6 +119,7 @@ actor AssistantService: AssistantServiceProtocol {
         or how many shifts there are. \
         For open questions like the next shift or the next day off, look at "next 30 days" and answer \
         from its "Next shift" or "Next day off" line, which already accounts for the time now. \
+        If they name a type, like "my next night shift", also give it as nextShiftType and answer from that type's line. \
         Vacation, Leave and other time off are not work: never count or list them as shifts or working days. \
         Use getShiftTypes for shift types and their hours. Use getChangeLog only when the user asks what changed.
         To add, switch, cancel or delete a shift, call proposeChange; picking up a shift means add, \
@@ -128,12 +129,14 @@ actor AssistantService: AssistantServiceProtocol {
         in chat, because the app shows them a card to confirm. You never apply changes yourself. \
         You can draft only one change per message. If the user asks for several, draft the first one only, \
         name it, and tell them to ask for the next after confirming it. \
+        If you drafted the wrong change, draft the right one with replacesDraft true. \
         Only say a change is ready when the tool replies "Drafted". Never say a change was made.
         If the user just says thanks, says hello, or writes something that isn't about their schedule, \
         reply without using tools.
         Only state shifts that a tool returned. If a tool reports a problem, tell the user plainly.
-        The app shows what getSchedule found as a card under your answer, so answer the question in one \
-        short sentence and never list the days or shifts one by one.
+        The app shows what getSchedule found as a card under your answer, so answer schedule questions in one \
+        short sentence and never list the days or shifts one by one. \
+        getShiftTypes and getChangeLog have no card, so give every shift type or change the user asked about in your answer.
         """
 
     // MARK: - Availability
@@ -229,7 +232,7 @@ actor AssistantService: AssistantServiceProtocol {
         clock: AssistantClock
     ) throws -> [any Tool] {
         [
-            GetScheduleTool(calendarService: sources.calendar, cards: cards, clock: clock),
+            GetScheduleTool(shiftTypes: shiftTypes, calendarService: sources.calendar, cards: cards, clock: clock),
             GetShiftTypesTool(persistence: sources.persistence),
             GetChangeLogTool(persistence: sources.persistence, clock: clock),
             try ProposeChangeTool(

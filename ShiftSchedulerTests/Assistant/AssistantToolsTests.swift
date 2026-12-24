@@ -60,6 +60,7 @@ struct AssistantToolsTests {
     @Test("getSchedule resolves the upcoming Saturday and reports its shift")
     func scheduleForSaturday() async throws {
         let tool = GetScheduleTool(
+            shiftTypes: [Self.day, Self.night],
             calendarService: Self.calendarService([try Self.shift(Self.night, 12, 5, id: "sat")]),
             cards: CardInbox(),
             clock: try Self.clock()
@@ -78,7 +79,7 @@ struct AssistantToolsTests {
     @Test("getSchedule reads weekends in a period as that period's Saturdays and Sundays")
     func scheduleForWeekendsInMonth() async throws {
         let shifts = try [4, 5, 13].map { try Self.shift(Self.night, 12, $0, id: "n\($0)") }
-        let tool = GetScheduleTool(calendarService: Self.calendarService(shifts), cards: CardInbox(), clock: try Self.clock())
+        let tool = GetScheduleTool(shiftTypes: [Self.day, Self.night], calendarService: Self.calendarService(shifts), cards: CardInbox(), clock: try Self.clock())
         let output = try await tool.call(arguments: .init(days: "weekend shifts this month", weekdays: [], focus: .schedule))
         #expect(output.hasPrefix("Tue, Dec 1, 2026 to Thu, Dec 31, 2026"))
         #expect(output.contains("Working (2 days): Sat, Dec 5 N; Sun, Dec 13 N\n"))
@@ -89,7 +90,7 @@ struct AssistantToolsTests {
     func scheduleForMonth() async throws {
         let shifts = try [4, 5, 12].map { try Self.shift(Self.night, 12, $0, id: "n\($0)") }
             + [try Self.shift(Self.day, 12, 31, id: "d31"), try Self.shift(Self.day, 1, 1, id: "jan")]
-        let tool = GetScheduleTool(calendarService: Self.calendarService(shifts), cards: CardInbox(), clock: try Self.clock())
+        let tool = GetScheduleTool(shiftTypes: [Self.day, Self.night], calendarService: Self.calendarService(shifts), cards: CardInbox(), clock: try Self.clock())
         let output = try await tool.call(arguments: .init(days: "December", weekdays: [], focus: .schedule))
         #expect(output.hasSuffix("Totals: 4 shifts: Night (N) 3, Day (D) 1; days off 27\n\(LookupHint.change)"))
     }
@@ -97,7 +98,7 @@ struct AssistantToolsTests {
     @Test("getSchedule leads with the next shift and day off for lookups starting today")
     func scheduleNextShift() async throws {
         let shifts = [try Self.shift(Self.day, 12, 11, id: "d11"), try Self.shift(Self.night, 12, 4, id: "n4")]
-        let tool = GetScheduleTool(calendarService: Self.calendarService(shifts), cards: CardInbox(), clock: try Self.clock())
+        let tool = GetScheduleTool(shiftTypes: [Self.day, Self.night], calendarService: Self.calendarService(shifts), cards: CardInbox(), clock: try Self.clock())
         let output = try await tool.call(arguments: .init(days: "next shift", weekdays: [], focus: .schedule))
         #expect(output.hasPrefix("""
             Next shift: Night (N) 19:00–07:00 at General on Fri, Dec 4, 2026 (in 3 days)
@@ -108,7 +109,7 @@ struct AssistantToolsTests {
 
     @Test("getSchedule reads a day label copied from the prompt")
     func scheduleDayLabel() async throws {
-        let tool = GetScheduleTool(calendarService: Self.calendarService([try Self.shift(Self.day, 12, 3, id: "d3")]), cards: CardInbox(), clock: try Self.clock())
+        let tool = GetScheduleTool(shiftTypes: [Self.day, Self.night], calendarService: Self.calendarService([try Self.shift(Self.day, 12, 3, id: "d3")]), cards: CardInbox(), clock: try Self.clock())
         let output = try await tool.call(arguments: .init(days: "Thu, Dec 3, 2026", weekdays: [], focus: .schedule))
         #expect(output.hasPrefix("Thu, Dec 3, 2026 to Thu, Dec 3, 2026 (1 day)\n"))
         #expect(output.contains("Working (1 day): Thu, Dec 3 D\n"))
@@ -116,21 +117,21 @@ struct AssistantToolsTests {
 
     @Test("getSchedule turns an impossible date into a message instead of throwing")
     func scheduleBadDate() async throws {
-        let tool = GetScheduleTool(calendarService: Self.calendarService([]), cards: CardInbox(), clock: try Self.clock())
+        let tool = GetScheduleTool(shiftTypes: [Self.day, Self.night], calendarService: Self.calendarService([]), cards: CardInbox(), clock: try Self.clock())
         let output = try await tool.call(arguments: .init(days: "February 30 2026", weekdays: [], focus: .schedule))
         #expect(output == "2026-2-30 is not a real date")
     }
 
     @Test("getSchedule asks for other wording when it can't read the days")
     func scheduleUnreadable() async throws {
-        let tool = GetScheduleTool(calendarService: Self.calendarService([]), cards: CardInbox(), clock: try Self.clock())
+        let tool = GetScheduleTool(shiftTypes: [Self.day, Self.night], calendarService: Self.calendarService([]), cards: CardInbox(), clock: try Self.clock())
         let output = try await tool.call(arguments: .init(days: "whenever", weekdays: [], focus: .schedule))
         #expect(output == "I couldn't tell which days \"whenever\" means. Ask the user to say it like \"this week\", \"January\" or \"Dec 1 to Dec 14\".")
     }
 
     @Test("getSchedule refuses ranges over a year")
     func scheduleTooLong() async throws {
-        let tool = GetScheduleTool(calendarService: Self.calendarService([]), cards: CardInbox(), clock: try Self.clock())
+        let tool = GetScheduleTool(shiftTypes: [Self.day, Self.night], calendarService: Self.calendarService([]), cards: CardInbox(), clock: try Self.clock())
         let output = try await tool.call(arguments: .init(days: "next 400 days", weekdays: [], focus: .schedule))
         #expect(output == "That range is too long. Ask about a year or less.")
     }
@@ -142,11 +143,12 @@ struct AssistantToolsTests {
         days: String,
         weekdays: [WeekdayArgument] = [],
         focus: ScheduleFocus,
+        nextShiftType: String? = nil,
         shifts: [ScheduledShift]
     ) async throws -> [AssistantCard] {
         let inbox = CardInbox()
-        let tool = GetScheduleTool(calendarService: calendarService(shifts), cards: inbox, clock: try clock())
-        _ = try await tool.call(arguments: .init(days: days, weekdays: weekdays, focus: focus))
+        let tool = GetScheduleTool(shiftTypes: [Self.day, Self.night], calendarService: calendarService(shifts), cards: inbox, clock: try clock())
+        _ = try await tool.call(arguments: .init(days: days, weekdays: weekdays, focus: focus, nextShiftType: nextShiftType))
         return await inbox.take()
     }
 
@@ -185,6 +187,44 @@ struct AssistantToolsTests {
         #expect(days.map(\.date) == [try Self.date(12, 12)])
     }
 
+    @Test("Asking for the next shift of a type skips earlier shifts of other types")
+    func nextShiftOfType() async throws {
+        let shifts = [try Self.shift(Self.day, 12, 3, id: "d3"), try Self.shift(Self.night, 12, 8, id: "n8")]
+        let inbox = CardInbox()
+        let tool = GetScheduleTool(shiftTypes: [Self.day, Self.night], calendarService: Self.calendarService(shifts), cards: inbox, clock: try Self.clock())
+        let output = try await tool.call(arguments: .init(days: "next 30 days", weekdays: [], focus: .nextShift, nextShiftType: "night"))
+        #expect(output.hasPrefix("Next Night shift: Night (N) 19:00–07:00 at General on Tue, Dec 8, 2026 (in 7 days)\nNext shift: Day (D)"))
+        guard case .upcoming(let card)? = await inbox.take().first else { Issue.record("Expected an upcoming card"); return }
+        #expect(card.title == "Night")
+        #expect(card.countdown == "In 7 days")
+    }
+
+    @Test("No card for another type when the type asked for has no shift coming up")
+    func nextShiftOfTypeMissing() async throws {
+        let shifts = [try Self.shift(Self.day, 12, 3, id: "d3")]
+        #expect(try await Self.cards(days: "next 30 days", focus: .nextShift, nextShiftType: "Night", shifts: shifts).isEmpty)
+    }
+
+    @Test("An unknown type for the next shift names the real ones and shows no card")
+    func nextShiftOfUnknownType() async throws {
+        let inbox = CardInbox()
+        let shifts = [try Self.shift(Self.day, 12, 3, id: "d3")]
+        let tool = GetScheduleTool(shiftTypes: [Self.day, Self.night], calendarService: Self.calendarService(shifts), cards: inbox, clock: try Self.clock())
+        let output = try await tool.call(arguments: .init(days: "next 30 days", weekdays: [], focus: .nextShift, nextShiftType: "Twilight"))
+        #expect(output.hasPrefix("There is no shift type called Twilight. The types are: Day, Night."))
+        #expect(await inbox.take().isEmpty)
+    }
+
+    @Test("The next Saturday off lists the Saturdays off, not the worked ones")
+    func nextSaturdayOffCard() async throws {
+        let shifts = [try Self.shift(Self.night, 12, 5, id: "s5"), try Self.shift(Self.night, 12, 12, id: "s12")]
+        let cards = try await Self.cards(days: "next 30 days", weekdays: [.saturday], focus: .nextDayOff, shifts: shifts)
+        guard case .schedule(let card)? = cards.first, case .list(let days) = card.layout else {
+            Issue.record("Expected a schedule list, got \(cards)"); return
+        }
+        #expect(days.map(\.date) == [try Self.date(12, 19), try Self.date(12, 26)])
+    }
+
     @Test("No card when there is no next shift, or the days can't be read")
     func noCard() async throws {
         #expect(try await Self.cards(days: "next 30 days", focus: .nextShift, shifts: []).isEmpty)
@@ -194,7 +234,7 @@ struct AssistantToolsTests {
     @Test("A repeated lookup shows its card once, and taking the cards clears them")
     func cardInbox() async throws {
         let inbox = CardInbox()
-        let tool = GetScheduleTool(calendarService: Self.calendarService([]), cards: inbox, clock: try Self.clock())
+        let tool = GetScheduleTool(shiftTypes: [Self.day, Self.night], calendarService: Self.calendarService([]), cards: inbox, clock: try Self.clock())
         for days in ["December", "December", "January"] {
             _ = try await tool.call(arguments: .init(days: days, weekdays: [], focus: .schedule))
         }
@@ -305,6 +345,79 @@ struct AssistantToolsTests {
 
         // The next message starts afresh.
         #expect(try await delete("saturday").hasPrefix("Drafted:"))
+    }
+
+    /// Drafts against a calendar that gives every shift a new `id` on each load,
+    /// as the real one does.
+    private static func draft(
+        _ inbox: ProposalInbox,
+        kind: String,
+        day: String,
+        type: String = "Night",
+        reason: String? = nil,
+        replacesDraft: Bool? = nil
+    ) async throws -> String {
+        let shifts = [try shift(night, 12, 4, id: "fri"), try shift(night, 12, 5, id: "sat")]
+        let tool = try ProposeChangeTool(
+            shiftTypes: [Self.day, night], calendarService: calendarService(shifts), inbox: inbox, clock: try clock()
+        )
+        var json = ["\"kind\": \"\(kind)\"", "\"day\": \"\(day)\"", "\"shiftType\": \"\(type)\""]
+        if let reason { json.append("\"reason\": \"\(reason)\"") }
+        if let replacesDraft { json.append("\"replacesDraft\": \(replacesDraft)") }
+        return try await tool.call(arguments: GeneratedContent(json: "{\(json.joined(separator: ", "))}"))
+    }
+
+    @Test("Repeating a draft is not refused when the calendar reloads the shift with a new id", arguments: [
+        ("delete", "Night"), ("switchType", "Day"), ("add", "Day")
+    ])
+    func repeatedDraft(kind: String, type: String) async throws {
+        let inbox = ProposalInbox()
+        #expect(try await Self.draft(inbox, kind: kind, day: "friday", type: type).hasPrefix("Drafted:"))
+        #expect(try await Self.draft(inbox, kind: kind, day: "friday", type: type, reason: "sick").hasPrefix("Drafted:"))
+    }
+
+    @Test("A correction replaces the draft on the card")
+    func correctedDraft() async throws {
+        let inbox = ProposalInbox()
+        _ = try await Self.draft(inbox, kind: "delete", day: "friday")
+        let refused = try await Self.draft(inbox, kind: "delete", day: "saturday")
+        #expect(refused.contains("replacesDraft true"))
+        let corrected = try await Self.draft(inbox, kind: "delete", day: "saturday", replacesDraft: true)
+        #expect(corrected.hasPrefix("Drafted: Delete Night on Sat, Dec 5, 2026."))
+        guard case .delete(let shift, _)? = await inbox.take() else { Issue.record("Expected a delete"); return }
+        #expect(shift.eventIdentifier == "sat")
+    }
+
+    @Test("A correction that can't be drafted takes the wrong draft off the card")
+    func failedCorrection() async throws {
+        let inbox = ProposalInbox()
+        _ = try await Self.draft(inbox, kind: "delete", day: "friday")
+        let output = try await Self.draft(inbox, kind: "delete", day: "sunday", replacesDraft: true)
+        #expect(output == "NOTHING was drafted and there is no card to confirm. There is no shift on Sun, Dec 6, 2026.")
+        #expect(await inbox.take() == nil)
+    }
+
+    @Test("A failed second change says the first is still on the card")
+    func failedSecondChange() async throws {
+        let inbox = ProposalInbox()
+        _ = try await Self.draft(inbox, kind: "delete", day: "friday")
+        let output = try await Self.draft(inbox, kind: "delete", day: "sunday")
+        #expect(output == "NOTHING was drafted for this one. There is no shift on Sun, Dec 6, 2026. "
+            + "The only card is: Delete Night on Fri, Dec 4, 2026.")
+        #expect(await inbox.take() != nil)
+    }
+
+    @Test("An undo can replace a wrong draft")
+    func undoReplacesDraft() async throws {
+        let persistence = Self.persistence()
+        let entry = ChangeLogEntry(timestamp: try Self.date(12, 1), userId: UUID(), userDisplayName: "Sam", changeType: .created,
+                                   scheduledShiftDate: try Self.date(12, 3), newShiftSnapshot: ShiftSnapshot(from: Self.day))
+        persistence.mockUndoStack = [entry]
+        let inbox = ProposalInbox()
+        _ = try await Self.draft(inbox, kind: "delete", day: "friday")
+        let tool = ProposeUndoTool(persistence: persistence, inbox: inbox, clock: try Self.clock())
+        _ = try await tool.call(arguments: .init(direction: .undo, replacesDraft: true))
+        #expect(await inbox.take() == .undo(entry))
     }
 
     @Test("Switching an empty day drafts nothing, but says to add when the user wants to work that day")

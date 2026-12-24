@@ -109,7 +109,7 @@ nonisolated struct ScheduleCard: Equatable, Sendable {
         let isTimeOff: Bool
     }
 
-    /// "January 2027", "Sat, Dec 5, 2026" or "Dec 24 – Jan 22"
+    /// "January 2027", "Sat, Dec 5, 2026" or "Dec 24, 2026 – Jan 22, 2027"
     let title: String
     let shiftCount: Int
     let timeOffDayCount: Int
@@ -118,6 +118,12 @@ nonisolated struct ScheduleCard: Equatable, Sendable {
     /// Shifts first, then time off, each highest count first.
     let types: [TypeRow]
 
+    /// Which days the user asked about, for a list that can't show them all.
+    enum Subject: Equatable, Sendable {
+        case shifts
+        case daysOff
+    }
+
     /// The longest range listed day by day.
     static let maxListDays = 7
     /// The most rows a weekday-filtered list shows ("Saturdays this year").
@@ -125,23 +131,26 @@ nonisolated struct ScheduleCard: Equatable, Sendable {
     /// The longest range drawn as a calendar.
     static let maxCalendarDays = 62
 
-    /// - Parameter isFiltered: whether the digest covers only some weekdays,
-    ///   which a calendar would wrongly show as gaps.
-    init(_ digest: ScheduleDigest, isFiltered: Bool, today: Date, calendar: Calendar, locale: Locale) {
-        title = Self.title(digest.range, calendar: calendar, locale: locale)
+    /// - Parameters:
+    ///   - isFiltered: whether the digest covers only some weekdays, which a
+    ///     calendar would wrongly show as gaps.
+    ///   - subject: which of those weekdays to list when the range is long.
+    init(_ digest: ScheduleDigest, isFiltered: Bool, subject: Subject = .shifts, today: Date, calendar: Calendar, locale: Locale) {
+        title = Self.title(digest.range, today: today, calendar: calendar, locale: locale)
         shiftCount = digest.shiftCount
         timeOffDayCount = digest.timeOffDayCount
         dayOffCount = digest.dayOffCount
 
         let days = digest.days.map { CardDay($0, today: today, calendar: calendar, locale: locale) }
         // Counted from the range, not the filtered days: "my next Saturday shift"
-        // looks at a month, where the Saturdays off would only be noise.
+        // looks at a month, where the Saturdays off would only be noise. "My next
+        // Saturday off" is the reverse.
         let spansDays = digest.range.dayCount(calendar: calendar)
         if spansDays <= Self.maxListDays {
             layout = .list(days)
         } else if isFiltered {
-            let scheduled = days.filter { $0.kind != .off }
-            layout = scheduled.count <= Self.maxFilteredRows ? .list(scheduled) : .totals
+            let listed = days.filter { subject == .daysOff ? $0.kind != .working : $0.kind != .off }
+            layout = listed.count <= Self.maxFilteredRows ? .list(listed) : .totals
         } else if spansDays <= Self.maxCalendarDays {
             layout = Self.calendarLayout(days, calendar: calendar, locale: locale)
         } else {
@@ -187,7 +196,7 @@ nonisolated struct ScheduleCard: Equatable, Sendable {
         return .calendar(weekdaySymbols: symbols, weeks: weeks)
     }
 
-    private static func title(_ range: DayRange, calendar: Calendar, locale: Locale) -> String {
+    private static func title(_ range: DayRange, today: Date, calendar: Calendar, locale: Locale) -> String {
         let style = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
         if range.first == range.last {
             return ScheduleDigest.dayLabel(range.first, calendar: calendar, locale: locale)
@@ -197,6 +206,11 @@ nonisolated struct ScheduleCard: Equatable, Sendable {
             return range.first.formatted(style.month(.wide).year())
         }
         let day = style.month(.abbreviated).day()
-        return "\(range.first.formatted(day)) – \(range.last.formatted(day))"
+        // The year is left out only when the whole range is this year.
+        let isOneYear = calendar.isDate(range.first, equalTo: range.last, toGranularity: .year)
+        let isThisYear = isOneYear && calendar.isDate(range.first, equalTo: today, toGranularity: .year)
+        let first = range.first.formatted(isOneYear ? day : day.year())
+        let last = range.last.formatted(isThisYear ? day : day.year())
+        return "\(first) – \(last)"
     }
 }

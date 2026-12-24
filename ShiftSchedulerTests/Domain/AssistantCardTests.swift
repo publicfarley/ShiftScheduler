@@ -86,11 +86,19 @@ struct AssistantCardTests {
     func week() throws {
         let card = try Self.card(try Self.reportedMonth(), from: try Self.date(2027, 1, 3), to: try Self.date(2027, 1, 9))
         guard case .list(let days) = card.layout else { Issue.record("Expected a list"); return }
-        #expect(card.title == "Jan 3 – Jan 9")
+        #expect(card.title == "Jan 3 – Jan 9, 2027")
         #expect(days.map(\.kind) == [.working, .working, .working, .off, .working, .working, .off])
         #expect(days[4].weekday == "Thu")
         #expect(days[4].accessibilityLabel == "Thu, Jan 7, 2027: Evening Shift, 15:00–23:00")
         #expect(days[3].accessibilityLabel == "Wed, Jan 6, 2027: Off")
+    }
+
+    @Test("A range title names the year unless it is all this year")
+    func titleYears() throws {
+        func title(_ first: Date, _ last: Date) throws -> String { try Self.card([], from: first, to: last).title }
+        #expect(try title(Self.date(2026, 12, 6), Self.date(2026, 12, 12)) == "Dec 6 – Dec 12")
+        #expect(try title(Self.date(2026, 12, 24), Self.date(2027, 12, 23)) == "Dec 24, 2026 – Dec 23, 2027")
+        #expect(try title(Self.date(2025, 11, 3), Self.date(2025, 11, 9)) == "Nov 3 – Nov 9, 2025")
     }
 
     @Test("A weekday filter over a long range lists only the scheduled days")

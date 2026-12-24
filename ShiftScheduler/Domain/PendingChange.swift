@@ -8,6 +8,24 @@ enum PendingChange: Equatable, Sendable {
     case delete(shift: ScheduledShift, reason: String?)
     case undo(ChangeLogEntry)
     case redo(ChangeLogEntry)
+
+    /// Whether both would do the same thing to the calendar. Unlike `==`, this
+    /// ignores the reason, and the shift's `id`, which is new on every load
+    /// when the calendar's event identifier isn't a UUID.
+    nonisolated func isSameChange(as other: PendingChange) -> Bool {
+        switch (self, other) {
+        case (.add(let date, let type, _), .add(let otherDate, let otherType, _)):
+            date == otherDate && type.id == otherType.id
+        case (.switchType(let shift, let type, _), .switchType(let otherShift, let otherType, _)):
+            shift.eventIdentifier == otherShift.eventIdentifier && type.id == otherType.id
+        case (.delete(let shift, _), .delete(let otherShift, _)):
+            shift.eventIdentifier == otherShift.eventIdentifier
+        case (.undo(let entry), .undo(let otherEntry)), (.redo(let entry), .redo(let otherEntry)):
+            entry.id == otherEntry.id
+        default:
+            false
+        }
+    }
 }
 
 /// The kinds of change the assistant may propose.

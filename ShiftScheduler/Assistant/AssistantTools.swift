@@ -19,12 +19,19 @@ actor ProposalInbox {
     private var drafted: PendingChange?
 
     /// Keeps the first change drafted in a turn, since the app shows a single
-    /// card. Returns the change on the card, which differs from `change` when
-    /// an earlier one is already waiting.
-    func post(_ change: PendingChange) -> PendingChange {
-        let kept = drafted ?? change
+    /// card, unless `replacing` says this one corrects it. Returns the change
+    /// on the card, which is a different one when an earlier draft was kept.
+    func post(_ change: PendingChange, replacing: Bool) -> PendingChange {
+        let kept = replacing ? change : drafted ?? change
         drafted = kept
         return kept
+    }
+
+    /// The change left on the card after a draft fails. A failed correction
+    /// still means the earlier draft was wrong, so that one is dropped.
+    func afterFailure(replacing: Bool) -> PendingChange? {
+        if replacing { drafted = nil }
+        return drafted
     }
 
     /// Returns the drafted change, if any, and clears it.
@@ -97,10 +104,13 @@ nonisolated struct GetScheduleTool: Tool {
         let weekdays: [WeekdayArgument]
         @Guide(description: "nextShift when the user asks for their next shift, nextDayOff for their next day off, otherwise schedule")
         let focus: ScheduleFocus
+        @Guide(description: "The shift type's title, only when focus is nextShift and the user names a type, like \"my next night shift\"")
+        var nextShiftType: String?
     }
 
     static let maxDays = 366
 
+    let shiftTypes: [ShiftType]
     let calendarService: any CalendarServiceProtocol
     let cards: CardInbox
     let clock: AssistantClock
@@ -125,6 +135,11 @@ nonisolated struct GetScheduleTool: Tool {
         guard range.dayCount(calendar: calendar) <= Self.maxDays else {
             return "That range is too long. Ask about a year or less."
         }
+        let nextTypes: [ShiftType]
+        switch requestedTypes(arguments) {
+        case .success(let types): nextTypes = types
+        case .failure(let error): return unknownTypeMessage(error)
+        }
         let shifts = try await calendarService.loadShifts(from: range.first, to: range.endExclusive(calendar: calendar))
         let digest = ScheduleDigest.make(
             shifts: shifts,
@@ -134,15 +149,36 @@ nonisolated struct GetScheduleTool: Tool {
         )
         // A weekday or weekend filter ("my next Saturday shift") would make the next-shift line wrong.
         var upcoming: UpcomingShifts?
+        var upcomingOfType: UpcomingShifts?
         if weekdays.isEmpty {
             upcoming = try await upcomingShifts(for: range)
+            if !nextTypes.isEmpty {
+                upcomingOfType = try await upcomingShifts(for: range, types: nextTypes)
+            }
         }
-        if let card = card(focus: arguments.focus, digest: digest, upcoming: upcoming, isFiltered: !weekdays.isEmpty) {
+        if let card = card(focus: arguments.focus, digest: digest, upcoming: upcomingOfType ?? upcoming, isFiltered: !weekdays.isEmpty) {
             await cards.post(card)
+        }
+        let typeLine = nextTypes.first.flatMap { type in
+            upcomingOfType?.renderNext(label: "Next \(type.title) shift", now: clock.now(), calendar: calendar, locale: clock.locale)
         }
         let upcomingLines = upcoming?.render(now: clock.now(), calendar: calendar, locale: clock.locale)
         let rendered = digest.render(calendar: calendar, locale: clock.locale)
-        return [upcomingLines, rendered, LookupHint.change].compactMap { $0 }.joined(separator: "\n")
+        return [typeLine, upcomingLines, rendered, LookupHint.change].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    /// The types a next-shift question names, or none when it names no type.
+    /// Several types can share a title, such as one per location.
+    private func requestedTypes(_ arguments: Arguments) -> Result<[ShiftType], ProposalError> {
+        guard arguments.focus == .nextShift, let name = arguments.nextShiftType, !name.isEmpty else { return .success([]) }
+        let matches = shiftTypes.filter { $0.title.caseInsensitiveCompare(name) == .orderedSame }
+        return matches.isEmpty ? .failure(.unknownShiftType(name)) : .success(matches)
+    }
+
+    private func unknownTypeMessage(_ error: ProposalError) -> String {
+        let titles = Set(shiftTypes.map(\.title)).sorted().joined(separator: ", ")
+        return "\(error.message) The types are: \(titles). "
+            + "If the user meant one of these, call getSchedule again with that title; otherwise tell them."
     }
 
     /// The card for this lookup. A next-shift question that names other days
@@ -156,7 +192,14 @@ nonisolated struct GetScheduleTool: Tool {
         case (.nextDayOff, let upcoming?):
             return UpcomingCard.nextDayOff(upcoming, now: now, calendar: clock.calendar, locale: clock.locale).map(AssistantCard.upcoming)
         default:
-            return .schedule(ScheduleCard(digest, isFiltered: isFiltered, today: now, calendar: clock.calendar, locale: clock.locale))
+            return .schedule(ScheduleCard(
+                digest,
+                isFiltered: isFiltered,
+                subject: focus == .nextDayOff ? .daysOff : .shifts,
+                today: now,
+                calendar: clock.calendar,
+                locale: clock.locale
+            ))
         }
     }
 
@@ -164,15 +207,18 @@ nonisolated struct GetScheduleTool: Tool {
     /// today ("today", "next 30 days", "this month" on the 1st, "next shift").
     /// Worked out in code from the time now, so "When is my next shift?" never
     /// depends on the model scanning day lines or knowing whether today's
-    /// shift is over.
-    private func upcomingShifts(for range: DayRange) async throws -> UpcomingShifts? {
+    /// shift is over. When `types` isn't empty, only shifts of those types count.
+    private func upcomingShifts(for range: DayRange, types: [ShiftType] = []) async throws -> UpcomingShifts? {
         let calendar = clock.calendar
         let now = clock.now()
         let today = calendar.startOfDay(for: now)
         guard range.first == today else { return nil }
         let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
         let end = calendar.date(byAdding: .day, value: UpcomingShifts.horizonDays, to: today) ?? today
-        let shifts = try await calendarService.loadShifts(from: yesterday, to: end)
+        let typeIDs = Set(types.map(\.id))
+        let shifts = try await calendarService.loadShifts(from: yesterday, to: end).filter { shift in
+            typeIDs.isEmpty || shift.shiftType.map { typeIDs.contains($0.id) } ?? false
+        }
         return UpcomingShifts.make(shifts: shifts, now: now, calendar: calendar)
     }
 }
@@ -233,27 +279,50 @@ nonisolated enum LookupHint {
 
 // MARK: - Drafting changes
 
+nonisolated enum DraftWording {
+    static let replacesGuide = """
+        true only to correct a draft you got wrong in this same message; \
+        never for a second change the user asked for
+        """
+}
+
 /// Shared tail of both drafting tools: post the draft or explain the failure.
 /// The wording matters: the model must not tell the user a change is ready
 /// unless it was actually drafted.
 nonisolated private func report(
     _ result: Result<PendingChange, ProposalError>,
+    replacing: Bool,
     inbox: ProposalInbox,
     clock: AssistantClock
 ) async -> String {
     switch result {
     case .success(let change):
-        let onCard = await inbox.post(change)
+        let onCard = await inbox.post(change, replacing: replacing)
         let summary = AssistantFormatting.describe(onCard, calendar: clock.calendar, locale: clock.locale)
-        guard onCard == change else {
+        guard onCard.isSameChange(as: change) else {
             return "NOTHING was drafted for this one. Only one change can be drafted at a time. "
-                + "The only card is: \(summary). Tell the user that is the only change on the card, "
-                + "and to ask for the next one after confirming or cancelling it."
+                + "The only card is: \(summary). If that draft was your mistake and this one corrects it, "
+                + "call the tool again with replacesDraft true. Otherwise tell the user that is the only change "
+                + "on the card, and to ask for the next one after confirming or cancelling it."
         }
         return "Drafted: \(summary). Not applied yet. Tell the user to tap Confirm on the card to apply it."
     case .failure(let error):
-        return "NOTHING was drafted and there is no card to confirm. \(error.message)"
+        return await reportFailure(error.message, replacing: replacing, inbox: inbox, clock: clock)
     }
+}
+
+/// Says that nothing was drafted, and what is on the card if an earlier draft is.
+nonisolated private func reportFailure(
+    _ message: String,
+    replacing: Bool,
+    inbox: ProposalInbox,
+    clock: AssistantClock
+) async -> String {
+    guard let onCard = await inbox.afterFailure(replacing: replacing) else {
+        return "NOTHING was drafted and there is no card to confirm. \(message)"
+    }
+    let summary = AssistantFormatting.describe(onCard, calendar: clock.calendar, locale: clock.locale)
+    return "NOTHING was drafted for this one. \(message) The only card is: \(summary)."
 }
 
 /// Drafts an add, switch or delete for the user to confirm. It never writes:
@@ -317,6 +386,12 @@ nonisolated struct ProposeChangeTool: Tool {
                 description: "The user's reason, if they gave one",
                 schema: DynamicGenerationSchema(type: String.self),
                 isOptional: true
+            ),
+            DynamicGenerationSchema.Property(
+                name: "replacesDraft",
+                description: DraftWording.replacesGuide,
+                schema: DynamicGenerationSchema(type: Bool.self),
+                isOptional: true
             )
         ]
         return try GenerationSchema(
@@ -335,6 +410,7 @@ nonisolated struct ProposeChangeTool: Tool {
         let dayWords = try arguments.value(String.self, forProperty: "day")
         let shiftTypeName = try arguments.value(String.self, forProperty: "shiftType")
         let reason = try arguments.value(String?.self, forProperty: "reason")
+        let replacing = try arguments.value(Bool?.self, forProperty: "replacesDraft") ?? false
 
         let calendar = clock.calendar
         let day: Date
@@ -342,7 +418,7 @@ nonisolated struct ProposeChangeTool: Tool {
         case .success(let resolved):
             day = resolved
         case .failure(let error):
-            return "NOTHING was drafted and there is no card to confirm. \(DateWording.problem(error, plural: false))"
+            return await reportFailure(DateWording.problem(error, plural: false), replacing: replacing, inbox: inbox, clock: clock)
         }
         let end = calendar.date(byAdding: .day, value: 1, to: day) ?? day
         let shiftsOnDay = try await calendarService.loadShifts(from: day, to: end)
@@ -356,7 +432,7 @@ nonisolated struct ProposeChangeTool: Tool {
             redoStack: [],
             dayLabel: ScheduleDigest.dayLabel(day, calendar: calendar, locale: clock.locale)
         )
-        return await report(result, inbox: inbox, clock: clock)
+        return await report(result, replacing: replacing, inbox: inbox, clock: clock)
     }
 }
 
@@ -378,6 +454,8 @@ nonisolated struct ProposeUndoTool: Tool {
     @Generable
     struct Arguments {
         let direction: Direction
+        @Guide(description: DraftWording.replacesGuide)
+        var replacesDraft: Bool?
     }
 
     let persistence: any PersistenceServiceProtocol
@@ -396,6 +474,6 @@ nonisolated struct ProposeUndoTool: Tool {
             redoStack: redoStack,
             dayLabel: ""
         )
-        return await report(result, inbox: inbox, clock: clock)
+        return await report(result, replacing: arguments.replacesDraft ?? false, inbox: inbox, clock: clock)
     }
 }

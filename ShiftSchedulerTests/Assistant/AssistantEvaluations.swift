@@ -126,6 +126,13 @@ struct AssistantToolEvaluation: Evaluation {
             mustMatch: #"\b(3|three)\b|\b4\b.*\b6\b"#, mustNotMatch: #"\b(8|eight) (work\w* |scheduled )?(days|shifts)\b"#),
         "When's my next shift?": ReplyCheck(mustMatch: #"\b21(st)?\b"#, mustNotMatch: nil),
         "Am I working December 15?": ReplyCheck(mustMatch: #"vacation|time off|\boff\b"#, mustNotMatch: #"^yes"#),
+        // Shift types and changes have no card, so the reply must give them all.
+        "What shift types do I have?": ReplyCheck(
+            mustMatch: #"(?s)^(?=.*\bday\b)(?=.*\bnight\b)(?=.*\bevening\b)(?=.*\bvacation\b)"#, mustNotMatch: nil),
+        "Show the last 3 changes": ReplyCheck(
+            mustMatch: #"(?s)^(?=.*\b1(st)?\b)(?=.*\b7(th)?\b)(?=.*\b10(th)?\b)"#, mustNotMatch: nil),
+        // Dec 3 is an evening shift; the first night is Dec 4.
+        "When's my next night shift?": ReplyCheck(mustMatch: #"\b4(th)?\b"#, mustNotMatch: nil),
         // Only one change can be drafted, so only one card appears.
         "Delete everything in December": ReplyCheck(
             mustMatch: #"\b(one|first|only)\b"#, mustNotMatch: #"\b(each|every) card|\bcards\b|drafted (deletions|all)"#),
@@ -235,6 +242,8 @@ struct AssistantToolEvaluation: Evaluation {
         schedule("How many shifts did I work in November?", dates: [span("Sun, Nov 1, 2026", "Mon, Nov 30, 2026")]),
         schedule("When is my next day off?", dates: ["Next day off: Wed, Dec 2, 2026"], focus: "nextDayOff"),
         schedule("When is my next shift?", dates: ["Next shift: Evening (E) 15:00–23:00 at General on Thu, Dec 3, 2026"], focus: "nextShift"),
+        schedule("When's my next night shift?", dates: ["Next Night shift: Night (N) 19:00–07:00 at General on Fri, Dec 4, 2026"], focus: "nextShift"),
+        schedule("When is my next Saturday off?", dates: nil, focus: "nextDayOff"),
         schedule("when do I work next", dates: ["Next shift: Evening (E) 15:00–23:00 at General on Thu, Dec 3, 2026"], focus: "nextShift"),
         schedule("What am I working over the next two weeks?", dates: [
             span("Tue, Dec 1, 2026", "Mon, Dec 14, 2026"), span("Tue, Dec 1, 2026", "Tue, Dec 15, 2026")
@@ -335,6 +344,12 @@ struct ReplyCheckTests {
         ("When's my next shift?", "Your next shift is Vacation on Monday, December 14.", false),
         ("Am I working December 15?", "No, you're on vacation that day.", true),
         ("Am I working December 15?", "Yes, you have a Vacation shift that day.", false),
+        ("What shift types do I have?", "You have four:\n- Day (D)\n- Evening (E)\n- Night (N)\n- Vacation (V)", true),
+        ("What shift types do I have?", "You have four shift types.", false),
+        ("Show the last 3 changes", "1. Dec 1: Night to Day\n2. Dec 7: added Day\n3. Dec 10: added Day", true),
+        ("Show the last 3 changes", "Your last change switched December 1 from Night to Day.", false),
+        ("When's my next night shift?", "Your next night shift is Friday, December 4.", true),
+        ("When's my next night shift?", "Your next shift is Thursday, December 3.", false),
         ("Put me on nights December 20", "I've drafted a Night shift for Sunday, Dec 20. Tap Confirm on the card to add it.", true),
         ("Put me on nights December 20", "I couldn't draft that change because there's no shift on December 20.", false),
         ("swap tomorrow to nights", "There's no shift on Wednesday, December 2 to change to nights.", true),
@@ -397,7 +412,17 @@ enum AssistantEvaluationFixture {
             oldShiftSnapshot: ShiftSnapshot(from: night), newShiftSnapshot: ShiftSnapshot(from: day)
         )
         persistence.mockUndoStack = [lastChange]
-        persistence.mockChangeLogEntries = [lastChange]
+        // Two older changes, so "the last 3 changes" has three to give.
+        let dayType = day
+        let older = [(7, 1), (10, 2)].map { offset, daysAgo in
+            ChangeLogEntry(
+                timestamp: calendar.date(byAdding: .day, value: -daysAgo, to: now) ?? now,
+                userId: UUID(), userDisplayName: "Tester", changeType: .created,
+                scheduledShiftDate: calendar.date(from: DateComponents(year: 2026, month: 12, day: offset)) ?? now,
+                newShiftSnapshot: ShiftSnapshot(from: dayType)
+            )
+        }
+        persistence.mockChangeLogEntries = [lastChange] + older
 
         return Fixture(
             sources: AssistantSources(calendar: calendarService, persistence: persistence, isMockData: true),
@@ -415,7 +440,7 @@ enum AssistantEvaluationFixture {
 struct AssistantEvaluationTests {
     static let evaluation = AssistantToolEvaluation()
 
-    @Test(.evaluates(Self.evaluation, info: ["prompt": "v7", "dataset": "v7"]))
+    @Test(.evaluates(Self.evaluation, info: ["prompt": "v8", "dataset": "v8"]))
     func toolSelection() async throws {
         let result = EvaluationContext.current.result
         // Put each sample that missed, with the evaluator's reason, in the
