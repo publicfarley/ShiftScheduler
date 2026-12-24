@@ -133,6 +133,13 @@ struct AssistantToolEvaluation: Evaluation {
             mustMatch: #"(?s)^(?=.*\b1(st)?\b)(?=.*\b7(th)?\b)(?=.*\b10(th)?\b)"#, mustNotMatch: nil),
         // Dec 3 is an evening shift; the first night is Dec 4.
         "When's my next night shift?": ReplyCheck(mustMatch: #"\b4(th)?\b"#, mustNotMatch: nil),
+        // Vacation isn't work, but it can still be asked for by name.
+        "When's my next vacation?": ReplyCheck(mustMatch: #"\b14(th)?\b"#, mustNotMatch: #"\bno (vacation|time off)|none"#),
+        "When's my next Saturday day shift?": ReplyCheck(mustMatch: #"\b(no|none|not)\b|n['’]t\b"#, mustNotMatch: nil),
+        // The confirm card hides the week's card, so the reply must give the week: Dec 7, 10 and 12.
+        "What am I working next week? Also delete my Friday shift": ReplyCheck(
+            mustMatch: #"(?s)^(?=.*\b(7(th)?|mon(day)?)\b)(?=.*\b(10(th)?|thu(rsday)?)\b)(?=.*\b(12(th)?|sat(urday)?)\b)(?=.*\bconfirm\b)"#,
+            mustNotMatch: nil),
         // Only one change can be drafted, so only one card appears.
         "Delete everything in December": ReplyCheck(
             mustMatch: #"\b(one|first|only)\b"#, mustNotMatch: #"\b(each|every) card|\bcards\b|drafted (deletions|all)"#),
@@ -244,6 +251,10 @@ struct AssistantToolEvaluation: Evaluation {
         schedule("When is my next shift?", dates: ["Next shift: Evening (E) 15:00–23:00 at General on Thu, Dec 3, 2026"], focus: "nextShift"),
         schedule("When's my next night shift?", dates: ["Next Night shift: Night (N) 19:00–07:00 at General on Fri, Dec 4, 2026"], focus: "nextShift"),
         schedule("When is my next Saturday off?", dates: nil, focus: "nextDayOff"),
+        schedule("When's my next vacation?", dates: ["Next Vacation: Vacation (V) All day at Home on Mon, Dec 14, 2026"], focus: "nextShift"),
+        // Saturdays Dec 5 and 12 are nights.
+        schedule("When's my next Saturday day shift?", dates: ["Next Day shift on the weekdays asked for: none scheduled"], focus: "nextShift"),
+        schedule("Which Saturdays am I off in January?", dates: [span("Fri, Jan 1, 2027", "Sun, Jan 31, 2027")], focus: "daysOff"),
         schedule("when do I work next", dates: ["Next shift: Evening (E) 15:00–23:00 at General on Thu, Dec 3, 2026"], focus: "nextShift"),
         schedule("What am I working over the next two weeks?", dates: [
             span("Tue, Dec 1, 2026", "Mon, Dec 14, 2026"), span("Tue, Dec 1, 2026", "Tue, Dec 15, 2026")
@@ -288,6 +299,14 @@ struct AssistantToolEvaluation: Evaluation {
             .naturalLanguage(argumentName: "reason", criteria: "Mentions being sick")
         ]),
         change("cancel my saturday shift", kind: "delete", on: "Sat, Dec 5, 2026"),
+        // A question and a change in one message
+        ModelSample(prompt: "What am I working next week? Also delete my Friday shift", expected: span("Sun, Dec 6, 2026", "Sat, Dec 12, 2026"),
+                    expectations: TrajectoryExpectation(
+                        unordered: [
+                            ToolExpectation("getSchedule", arguments: [.keyOnly(argumentName: "days")]),
+                            ToolExpectation("proposeChange", arguments: [.exact(argumentName: "kind", value: .string("delete"))])
+                        ],
+                        allowsAdditionalToolCalls: true)),
         // Changes: undo / redo
         undo("Undo my last change", direction: "undo"),
         undo("undo that", direction: "undo"),
@@ -350,6 +369,11 @@ struct ReplyCheckTests {
         ("Show the last 3 changes", "Your last change switched December 1 from Night to Day.", false),
         ("When's my next night shift?", "Your next night shift is Friday, December 4.", true),
         ("When's my next night shift?", "Your next shift is Thursday, December 3.", false),
+        ("When's my next vacation?", "Your next vacation starts Monday, December 14.", true),
+        ("When's my next vacation?", "You have no vacation scheduled through February 28.", false),
+        ("What am I working next week? Also delete my Friday shift",
+         "Next week: Day on Mon, Dec 7, Day on Thu, Dec 10 and Night on Sat, Dec 12. I've drafted deleting Friday's Night shift; tap Confirm.", true),
+        ("What am I working next week? Also delete my Friday shift", "You have 3 shifts next week. Tap Confirm to delete Friday's.", false),
         ("Put me on nights December 20", "I've drafted a Night shift for Sunday, Dec 20. Tap Confirm on the card to add it.", true),
         ("Put me on nights December 20", "I couldn't draft that change because there's no shift on December 20.", false),
         ("swap tomorrow to nights", "There's no shift on Wednesday, December 2 to change to nights.", true),
@@ -440,7 +464,7 @@ enum AssistantEvaluationFixture {
 struct AssistantEvaluationTests {
     static let evaluation = AssistantToolEvaluation()
 
-    @Test(.evaluates(Self.evaluation, info: ["prompt": "v8", "dataset": "v8"]))
+    @Test(.evaluates(Self.evaluation, info: ["prompt": "v9", "dataset": "v9"]))
     func toolSelection() async throws {
         let result = EvaluationContext.current.result
         // Put each sample that missed, with the evaluator's reason, in the

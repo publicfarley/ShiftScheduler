@@ -86,6 +86,21 @@ private struct ScheduleCardView: View {
             case .calendar(let weekdaySymbols, let weeks):
                 CalendarGrid(weekdaySymbols: weekdaySymbols, weeks: weeks)
                 typeRows
+            case .months(let months):
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(months, id: \.title) { month in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(month.title)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(month.days)
+                                .font(.subheadline)
+                                .monospacedDigit()
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                typeRows
             case .totals:
                 typeRows
             }
@@ -274,4 +289,23 @@ private struct SymbolBadge: View {
                 }
             }
     }
+}
+
+#Preview("Saturdays by month") {
+    let calendar = Calendar(identifier: .gregorian)
+    let first = calendar.date(from: DateComponents(year: 2027, month: 1, day: 1)) ?? .distantPast
+    let last = calendar.date(from: DateComponents(year: 2027, month: 6, day: 30)) ?? .distantPast
+    let range = DayRange(first: first, last: last)
+    let location = Location(name: "Work", address: "1 Main St")
+    let day = ShiftType(
+        symbol: "D",
+        duration: .scheduled(from: HourMinuteTime(hour: 7, minute: 0), to: HourMinuteTime(hour: 15, minute: 0)),
+        title: "Day Shift", description: "", location: location
+    )
+    let shifts = range.days(calendar: calendar)
+        .filter { Weekday.of($0, calendar: calendar) == .saturday }
+        .map { ScheduledShift(eventIdentifier: "\($0)", shiftType: day, date: $0) }
+    let digest = ScheduleDigest.make(shifts: shifts, range: range, weekdays: [.saturday], calendar: calendar)
+    AssistantCardView(card: .schedule(ScheduleCard(digest, isFiltered: true, today: first, calendar: calendar, locale: .current)))
+        .padding()
 }

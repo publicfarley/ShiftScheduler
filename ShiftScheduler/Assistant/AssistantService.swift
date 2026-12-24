@@ -119,7 +119,7 @@ actor AssistantService: AssistantServiceProtocol {
         or how many shifts there are. \
         For open questions like the next shift or the next day off, look at "next 30 days" and answer \
         from its "Next shift" or "Next day off" line, which already accounts for the time now. \
-        If they name a type, like "my next night shift", also give it as nextShiftType and answer from that type's line. \
+        If they name a type, like "my next night shift" or "my next vacation", use focus nextShift, give it as nextShiftType and answer from that type's line. \
         Vacation, Leave and other time off are not work: never count or list them as shifts or working days. \
         Use getShiftTypes for shift types and their hours. Use getChangeLog only when the user asks what changed.
         To add, switch, cancel or delete a shift, call proposeChange; picking up a shift means add, \
@@ -136,6 +136,8 @@ actor AssistantService: AssistantServiceProtocol {
         Only state shifts that a tool returned. If a tool reports a problem, tell the user plainly.
         The app shows what getSchedule found as a card under your answer, so answer schedule questions in one \
         short sentence and never list the days or shifts one by one. \
+        The exception is a message that also asks for a change: the app then shows only the card to confirm, so write out \
+        the shifts and days the user asked about as well as what you drafted. \
         getShiftTypes and getChangeLog have no card, so give every shift type or change the user asked about in your answer.
         """
 
@@ -232,7 +234,7 @@ actor AssistantService: AssistantServiceProtocol {
         clock: AssistantClock
     ) throws -> [any Tool] {
         [
-            GetScheduleTool(shiftTypes: shiftTypes, calendarService: sources.calendar, cards: cards, clock: clock),
+            GetScheduleTool(persistence: sources.persistence, calendarService: sources.calendar, cards: cards, clock: clock),
             GetShiftTypesTool(persistence: sources.persistence),
             GetChangeLogTool(persistence: sources.persistence, clock: clock),
             try ProposeChangeTool(

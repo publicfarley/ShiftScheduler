@@ -90,6 +90,7 @@ nonisolated enum ScheduleFocus {
     case schedule
     case nextShift
     case nextDayOff
+    case daysOff
 }
 
 nonisolated struct GetScheduleTool: Tool {
@@ -102,15 +103,18 @@ nonisolated struct GetScheduleTool: Tool {
         let days: String
         @Guide(description: "Only these weekdays; empty for all", .maximumCount(7))
         let weekdays: [WeekdayArgument]
-        @Guide(description: "nextShift when the user asks for their next shift, nextDayOff for their next day off, otherwise schedule")
+        @Guide(description: """
+            nextShift when the user asks for their next shift or next vacation, nextDayOff for their next day off, \
+            daysOff when they ask which days they are off, otherwise schedule
+            """)
         let focus: ScheduleFocus
-        @Guide(description: "The shift type's title, only when focus is nextShift and the user names a type, like \"my next night shift\"")
+        @Guide(description: "The shift type's title, only when focus is nextShift and the user names a type, like \"my next night shift\" or \"my next vacation\"")
         var nextShiftType: String?
     }
 
     static let maxDays = 366
 
-    let shiftTypes: [ShiftType]
+    let persistence: any PersistenceServiceProtocol
     let calendarService: any CalendarServiceProtocol
     let cards: CardInbox
     let clock: AssistantClock
@@ -135,11 +139,6 @@ nonisolated struct GetScheduleTool: Tool {
         guard range.dayCount(calendar: calendar) <= Self.maxDays else {
             return "That range is too long. Ask about a year or less."
         }
-        let nextTypes: [ShiftType]
-        switch requestedTypes(arguments) {
-        case .success(let types): nextTypes = types
-        case .failure(let error): return unknownTypeMessage(error)
-        }
         let shifts = try await calendarService.loadShifts(from: range.first, to: range.endExclusive(calendar: calendar))
         let digest = ScheduleDigest.make(
             shifts: shifts,
@@ -149,43 +148,57 @@ nonisolated struct GetScheduleTool: Tool {
         )
         // A weekday or weekend filter ("my next Saturday shift") would make the next-shift line wrong.
         var upcoming: UpcomingShifts?
-        var upcomingOfType: UpcomingShifts?
         if weekdays.isEmpty {
             upcoming = try await upcomingShifts(for: range)
-            if !nextTypes.isEmpty {
-                upcomingOfType = try await upcomingShifts(for: range, types: nextTypes)
+        }
+        var named: NextOfType?
+        if arguments.focus == .nextShift, let title = arguments.nextShiftType, !title.isEmpty,
+           let search = NextOfType.search(for: range, now: clock.now(), calendar: calendar) {
+            named = try await nextOfType(title, search: search, weekdays: weekdays)
+            if named == nil {
+                let titles = Set(try await persistence.loadShiftTypes().map(\.title)).sorted()
+                guard let known = titles.first(where: { $0.caseInsensitiveCompare(title) == .orderedSame }) else {
+                    return Self.unknownType(title, known: titles)
+                }
+                named = NextOfType(title: known, isTimeOff: false, next: nil, searched: search, isFiltered: !weekdays.isEmpty)
             }
         }
-        if let card = card(focus: arguments.focus, digest: digest, upcoming: upcomingOfType ?? upcoming, isFiltered: !weekdays.isEmpty) {
+        if let card = card(focus: arguments.focus, digest: digest, upcoming: upcoming, named: named, isFiltered: !weekdays.isEmpty) {
             await cards.post(card)
         }
-        let typeLine = nextTypes.first.flatMap { type in
-            upcomingOfType?.renderNext(label: "Next \(type.title) shift", now: clock.now(), calendar: calendar, locale: clock.locale)
-        }
+        let typeLine = named?.render(now: clock.now(), calendar: calendar, locale: clock.locale)
         let upcomingLines = upcoming?.render(now: clock.now(), calendar: calendar, locale: clock.locale)
         let rendered = digest.render(calendar: calendar, locale: clock.locale)
         return [typeLine, upcomingLines, rendered, LookupHint.change].compactMap { $0 }.joined(separator: "\n")
     }
 
-    /// The types a next-shift question names, or none when it names no type.
-    /// Several types can share a title, such as one per location.
-    private func requestedTypes(_ arguments: Arguments) -> Result<[ShiftType], ProposalError> {
-        guard arguments.focus == .nextShift, let name = arguments.nextShiftType, !name.isEmpty else { return .success([]) }
-        let matches = shiftTypes.filter { $0.title.caseInsensitiveCompare(name) == .orderedSame }
-        return matches.isEmpty ? .failure(.unknownShiftType(name)) : .success(matches)
+    /// Looks the title up in the calendar itself, so a type created or renamed
+    /// during the chat is found. Nil when no shift in `search` has it.
+    private func nextOfType(_ title: String, search: DayRange, weekdays: Set<Weekday>) async throws -> NextOfType? {
+        let calendar = clock.calendar
+        return NextOfType.make(
+            title: title,
+            shifts: try await calendarService.loadShifts(from: search.first, to: search.endExclusive(calendar: calendar)),
+            searched: search,
+            weekdays: weekdays,
+            now: clock.now(),
+            calendar: calendar
+        )
     }
 
-    private func unknownTypeMessage(_ error: ProposalError) -> String {
-        let titles = Set(shiftTypes.map(\.title)).sorted().joined(separator: ", ")
-        return "\(error.message) The types are: \(titles). "
+    private static func unknownType(_ title: String, known: [String]) -> String {
+        "\(ProposalError.unknownShiftType(title).message) The types are: \(known.joined(separator: ", ")). "
             + "If the user meant one of these, call getSchedule again with that title; otherwise tell them."
     }
 
     /// The card for this lookup. A next-shift question that names other days
     /// ("my next Saturday shift") has no `upcoming`, so it shows the schedule.
     /// Nil when the user asked for a next shift or day off and there is none.
-    private func card(focus: ScheduleFocus, digest: ScheduleDigest, upcoming: UpcomingShifts?, isFiltered: Bool) -> AssistantCard? {
+    private func card(focus: ScheduleFocus, digest: ScheduleDigest, upcoming: UpcomingShifts?, named: NextOfType?, isFiltered: Bool) -> AssistantCard? {
         let now = clock.now()
+        if let named {
+            return UpcomingCard.next(named, now: now, calendar: clock.calendar, locale: clock.locale).map(AssistantCard.upcoming)
+        }
         switch (focus, upcoming) {
         case (.nextShift, let upcoming?):
             return UpcomingCard.nextShift(upcoming, now: now, calendar: clock.calendar, locale: clock.locale).map(AssistantCard.upcoming)
@@ -195,7 +208,7 @@ nonisolated struct GetScheduleTool: Tool {
             return .schedule(ScheduleCard(
                 digest,
                 isFiltered: isFiltered,
-                subject: focus == .nextDayOff ? .daysOff : .shifts,
+                subject: focus == .nextDayOff || focus == .daysOff ? .daysOff : .shifts,
                 today: now,
                 calendar: clock.calendar,
                 locale: clock.locale
@@ -207,18 +220,15 @@ nonisolated struct GetScheduleTool: Tool {
     /// today ("today", "next 30 days", "this month" on the 1st, "next shift").
     /// Worked out in code from the time now, so "When is my next shift?" never
     /// depends on the model scanning day lines or knowing whether today's
-    /// shift is over. When `types` isn't empty, only shifts of those types count.
-    private func upcomingShifts(for range: DayRange, types: [ShiftType] = []) async throws -> UpcomingShifts? {
+    /// shift is over.
+    private func upcomingShifts(for range: DayRange) async throws -> UpcomingShifts? {
         let calendar = clock.calendar
         let now = clock.now()
         let today = calendar.startOfDay(for: now)
         guard range.first == today else { return nil }
         let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
         let end = calendar.date(byAdding: .day, value: UpcomingShifts.horizonDays, to: today) ?? today
-        let typeIDs = Set(types.map(\.id))
-        let shifts = try await calendarService.loadShifts(from: yesterday, to: end).filter { shift in
-            typeIDs.isEmpty || shift.shiftType.map { typeIDs.contains($0.id) } ?? false
-        }
+        let shifts = try await calendarService.loadShifts(from: yesterday, to: end)
         return UpcomingShifts.make(shifts: shifts, now: now, calendar: calendar)
     }
 }

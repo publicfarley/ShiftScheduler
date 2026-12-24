@@ -109,6 +109,19 @@ struct AssistantCardTests {
         #expect(days.map(\.number) == ["2", "3", "30", "31"])
     }
 
+    @Test("Too many filtered days for a list are given as dates by month")
+    func filteredLongRange() throws {
+        let first = try Self.date(2027, 1, 1), last = try Self.date(2027, 5, 31)
+        let saturdays = DayRange(first: first, last: last).days(calendar: Self.calendar)
+            .filter { Weekday.of($0, calendar: Self.calendar) == .saturday }
+        let shifts = saturdays.dropLast().enumerated().map { ScheduledShift(eventIdentifier: "s\($0)", shiftType: Self.day, date: $1) }
+        let card = try Self.card(shifts, from: first, to: last, weekdays: [.saturday])
+        guard case .months(let months) = card.layout else { Issue.record("Expected months, got \(card.layout)"); return }
+        #expect(months.count == 5)
+        #expect(months.first == .init(title: "January 2027", days: "2, 9, 16, 23, 30"))
+        #expect(months.last == .init(title: "May 2027", days: "1, 8, 15, 22"))
+    }
+
     @Test("Ranges too long to draw keep only the totals")
     func longRange() throws {
         let card = try Self.card(try Self.reportedMonth(), from: try Self.date(2027, 1, 1), to: try Self.date(2027, 6, 30))

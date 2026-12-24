@@ -45,7 +45,7 @@ nonisolated struct CardDay: Equatable, Sendable, Identifiable {
 
 /// The next shift or the next day off.
 nonisolated struct UpcomingCard: Equatable, Sendable {
-    /// "Next shift"
+    /// "Next shift", "Next time off" or, when the search began after today, "Upcoming shift"
     let heading: String
     let day: CardDay
     /// "Evening Shift", "Vacation" or "Day off"
@@ -57,10 +57,22 @@ nonisolated struct UpcomingCard: Equatable, Sendable {
 
     /// Nil when no shift is coming up.
     static func nextShift(_ upcoming: UpcomingShifts, now: Date, calendar: Calendar, locale: Locale) -> UpcomingCard? {
-        guard let next = upcoming.next else { return nil }
+        upcoming.next.map { card(for: $0, heading: "Next shift", now: now, calendar: calendar, locale: locale) }
+    }
+
+    /// Nil when nothing of that type is coming up.
+    static func next(_ named: NextOfType, now: Date, calendar: Calendar, locale: Locale) -> UpcomingCard? {
+        let isNext = calendar.isDate(named.searched.first, inSameDayAs: now)
+        let heading = (isNext ? "Next " : "Upcoming ") + (named.isTimeOff ? "time off" : "shift")
+        return named.next.map { card(for: $0, heading: heading, now: now, calendar: calendar, locale: locale) }
+    }
+
+    private static func card(
+        for next: UpcomingShifts.Occurrence, heading: String, now: Date, calendar: Calendar, locale: Locale
+    ) -> UpcomingCard {
         let day = ScheduleDigest.Day(date: calendar.startOfDay(for: next.start), entries: [next.entry])
         return UpcomingCard(
-            heading: "Next shift",
+            heading: heading,
             day: CardDay(day, today: now, calendar: calendar, locale: locale),
             title: next.entry.title,
             detail: ScheduleCard.detail(of: next.entry),
@@ -97,7 +109,16 @@ nonisolated struct ScheduleCard: Equatable, Sendable {
         case list([CardDay])
         /// Rows of seven, padded with nil before the first and after the last day.
         case calendar(weekdaySymbols: [String], weeks: [[CardDay?]])
+        /// The dates of a long weekday-filtered range, one row per month.
+        case months([MonthRow])
         case totals
+    }
+
+    struct MonthRow: Equatable, Sendable {
+        /// "January 2027"
+        let title: String
+        /// "2, 9, 16"
+        let days: String
     }
 
     struct TypeRow: Equatable, Sendable {
@@ -150,7 +171,7 @@ nonisolated struct ScheduleCard: Equatable, Sendable {
             layout = .list(days)
         } else if isFiltered {
             let listed = days.filter { subject == .daysOff ? $0.kind != .working : $0.kind != .off }
-            layout = listed.count <= Self.maxFilteredRows ? .list(listed) : .totals
+            layout = listed.count <= Self.maxFilteredRows ? .list(listed) : Self.monthsLayout(listed, calendar: calendar, locale: locale)
         } else if spansDays <= Self.maxCalendarDays {
             layout = Self.calendarLayout(days, calendar: calendar, locale: locale)
         } else {
@@ -180,6 +201,14 @@ nonisolated struct ScheduleCard: Equatable, Sendable {
         guard !entry.isTimeOff else { return nil }
         let parts = [entry.hours, entry.location ?? ""].filter { !$0.isEmpty }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private static func monthsLayout(_ days: [CardDay], calendar: Calendar, locale: Locale) -> Layout {
+        let style = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        let months = Dictionary(grouping: days) { calendar.dateInterval(of: .month, for: $0.date)?.start ?? $0.date }
+        return .months(months.sorted { $0.key < $1.key }.map { month, days in
+            MonthRow(title: month.formatted(style.month(.wide).year()), days: days.map(\.number).joined(separator: ", "))
+        })
     }
 
     private static func calendarLayout(_ days: [CardDay], calendar: Calendar, locale: Locale) -> Layout {
