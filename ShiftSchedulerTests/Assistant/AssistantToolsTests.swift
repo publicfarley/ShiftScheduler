@@ -177,14 +177,27 @@ struct AssistantToolsTests {
         #expect(card.countdown == "Tomorrow")
     }
 
-    @Test("The next shift on a given weekday falls back to the filtered schedule")
-    func nextSaturdayCard() async throws {
-        let shifts = [try Self.shift(Self.day, 12, 3, id: "thu"), try Self.shift(Self.night, 12, 12, id: "sat")]
-        let cards = try await Self.cards(days: "next 30 days", weekdays: [.saturday], focus: .nextShift, shifts: shifts)
-        guard case .schedule(let card)? = cards.first, case .list(let days) = card.layout else {
-            Issue.record("Expected a schedule list, got \(cards)"); return
-        }
-        #expect(days.map(\.date) == [try Self.date(12, 12)])
+    @Test("The next shift on a given weekday skips other days, time off and one already started")
+    func nextTuesday() async throws {
+        // It is 15:00 on Tuesday, December 1, and that day's shift began at 07:00.
+        let shifts = [
+            try Self.shift(Self.day, 12, 1, id: "d1"), try Self.shift(Self.night, 12, 3, id: "n3"),
+            try Self.shift(Self.vacation, 12, 8, id: "v8"), try Self.shift(Self.day, 12, 15, id: "d15")
+        ]
+        let result = try await Self.next(nil, weekdays: [.tuesday], shifts: shifts)
+        #expect(result.output.hasPrefix("Next shift on the weekdays asked for: Day (D) 07:00–19:00 at General on Tue, Dec 15, 2026 (in 14 days)\n"))
+        #expect(result.card?.heading == "Next shift")
+        #expect(result.card?.day.date == (try Self.date(12, 15)))
+    }
+
+    @Test("No card when the weekday asked for has no shift coming up")
+    func nextTuesdayMissing() async throws {
+        let shifts = [try Self.shift(Self.day, 12, 1, id: "d1"), try Self.shift(Self.night, 12, 3, id: "n3")]
+        let inbox = CardInbox()
+        let tool = GetScheduleTool(persistence: Self.persistence(), calendarService: Self.calendarService(shifts), cards: inbox, clock: try Self.clock())
+        let output = try await tool.call(arguments: .init(days: "next 30 days", weekdays: [.tuesday], focus: .nextShift))
+        #expect(output.hasPrefix("Next shift on the weekdays asked for: none scheduled through Sun, Feb 28, 2027\n"))
+        #expect(await inbox.take().isEmpty)
     }
 
     @Test("Asking for the next shift of a type skips earlier shifts of other types")
@@ -217,9 +230,9 @@ struct AssistantToolsTests {
 
     private static let vacation = ShiftTypeBuilder(symbol: "V", duration: .specified(.allDay), title: "Vacation", location: general).build()
 
-    /// The output and card of a next-shift lookup that names a type.
+    /// The output and card of a next-shift lookup, naming a type if given.
     private static func next(
-        _ type: String, days: String = "next 30 days", weekdays: [WeekdayArgument] = [], shifts: [ScheduledShift]
+        _ type: String?, days: String = "next 30 days", weekdays: [WeekdayArgument] = [], shifts: [ScheduledShift]
     ) async throws -> (output: String, card: UpcomingCard?) {
         let inbox = CardInbox()
         let tool = GetScheduleTool(persistence: persistence(), calendarService: calendarService(shifts), cards: inbox, clock: try clock())
@@ -432,6 +445,14 @@ struct AssistantToolsTests {
         let inbox = ProposalInbox()
         #expect(try await Self.draft(inbox, kind: kind, day: "friday", type: type).hasPrefix("Drafted:"))
         #expect(try await Self.draft(inbox, kind: kind, day: "friday", type: type, reason: "sick").hasPrefix("Drafted:"))
+        // The reason counts whichever draft gave it.
+        #expect(try await Self.draft(inbox, kind: kind, day: "friday", type: type).hasPrefix("Drafted:"))
+        let reason: String? = switch await inbox.take() {
+        case .add(_, _, let notes): notes
+        case .switchType(_, _, let reason), .delete(_, let reason): reason
+        default: nil
+        }
+        #expect(reason == "sick")
     }
 
     @Test("A correction replaces the draft on the card")

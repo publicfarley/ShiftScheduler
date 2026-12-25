@@ -1,13 +1,12 @@
 import Foundation
 
-/// The next shift, or time off, of one named type: "my next night shift",
-/// "my next vacation", "my next Saturday night shift".
+/// The next shift, or time off, of one named type or on given weekdays: "my
+/// next night shift", "my next vacation", "my next Saturday shift".
 ///
-/// Separate from `UpcomingShifts`, which looks for work of any type and so
-/// leaves out time off.
+/// Separate from `UpcomingShifts`, which looks for work of any type on any day.
 nonisolated struct NextOfType: Equatable, Sendable {
-    /// The type's title as the user wrote it when creating it.
-    let title: String
+    /// The type's title as the user wrote it when creating it. Nil for work of any type.
+    let title: String?
     let isTimeOff: Bool
     /// Nil when nothing of this type is coming up.
     let next: UpcomingShifts.Occurrence?
@@ -36,19 +35,34 @@ nonisolated struct NextOfType: Equatable, Sendable {
     ) -> NextOfType? {
         let named = shifts.filter { $0.shiftType?.title.caseInsensitiveCompare(title) == .orderedSame }
         guard let type = named.first?.shiftType else { return nil }
-        let next = named
+        let next = first(of: named, searched: searched, weekdays: weekdays, now: now, calendar: calendar)
+        return NextOfType(title: type.title, isTimeOff: type.isTimeOff, next: next, searched: searched, isFiltered: !weekdays.isEmpty)
+    }
+
+    /// The next shift of any type on the given weekdays, leaving out time off.
+    static func anyWork(
+        shifts: [ScheduledShift], searched: DayRange, weekdays: Set<Weekday>, now: Date, calendar: Calendar
+    ) -> NextOfType {
+        let worked = shifts.filter { !($0.shiftType?.isTimeOff ?? false) }
+        let next = first(of: worked, searched: searched, weekdays: weekdays, now: now, calendar: calendar)
+        return NextOfType(title: nil, isTimeOff: false, next: next, searched: searched, isFiltered: !weekdays.isEmpty)
+    }
+
+    private static func first(
+        of shifts: [ScheduledShift], searched: DayRange, weekdays: Set<Weekday>, now: Date, calendar: Calendar
+    ) -> UpcomingShifts.Occurrence? {
+        shifts
             .filter { !$0.isSickDay && (weekdays.isEmpty || weekdays.contains(Weekday.of($0.date, calendar: calendar))) }
             .map { UpcomingShifts.occurrence(of: $0, calendar: calendar) }
             // A day of time off still counts on the day itself; a shift only until it starts.
             .filter { $0.start >= searched.first && ($0.entry.isTimeOff ? $0.end > now : $0.start > now) }
             .min { $0.start < $1.start }
-        return NextOfType(title: type.title, isTimeOff: type.isTimeOff, next: next, searched: searched, isFiltered: !weekdays.isEmpty)
     }
 
     /// "Next Night shift: Night (N) 19:00–07:00 at Work on Fri, Dec 4, 2026 (in 3 days)"
     func render(now: Date, calendar: Calendar, locale: Locale) -> String {
         func label(_ date: Date) -> String { ScheduleDigest.dayLabel(date, calendar: calendar, locale: locale) }
-        let name = isTimeOff ? title : "\(title) shift"
+        let name = title.map { isTimeOff ? $0 : "\($0) shift" } ?? "shift"
         let startsToday = calendar.isDate(searched.first, inSameDayAs: now)
         let heading = (startsToday ? "Next \(name)" : "First \(name) from \(label(searched.first))")
             + (isFiltered ? " on the weekdays asked for" : "")

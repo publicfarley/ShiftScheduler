@@ -120,6 +120,8 @@ actor AssistantService: AssistantServiceProtocol {
         For open questions like the next shift or the next day off, look at "next 30 days" and answer \
         from its "Next shift" or "Next day off" line, which already accounts for the time now. \
         If they name a type, like "my next night shift" or "my next vacation", use focus nextShift, give it as nextShiftType and answer from that type's line. \
+        If they name a weekday, like "my next Saturday shift", use focus nextShift, give the weekday in weekdays and \
+        answer from the "Next shift on the weekdays asked for" line. \
         Vacation, Leave and other time off are not work: never count or list them as shifts or working days. \
         Use getShiftTypes for shift types and their hours. Use getChangeLog only when the user asks what changed.
         To add, switch, cancel or delete a shift, call proposeChange; picking up a shift means add, \

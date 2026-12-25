@@ -455,7 +455,7 @@ private func cardPreviewState(_ messages: (AssistantState, UpcomingShifts, Sched
 #Preview("Month card") {
     let state = cardPreviewState { state, _, month, _, today, calendar in
         var state = state
-        let card = ScheduleCard(month, isFiltered: false, today: today, calendar: calendar, locale: .current)
+        let card = ScheduleCard(month, today: today, calendar: calendar, locale: .current)
         state.append(.user, "What dates am I working in January?")
         state.append(.assistant, "You're working 9 days in January, plus 10 days of vacation.", cards: [.schedule(card)])
         return state
@@ -473,7 +473,7 @@ private func cardPreviewState(_ messages: (AssistantState, UpcomingShifts, Sched
         state.append(.assistant, "Your next shift is on New Year's Day.", cards: next.map { [.upcoming($0)] } ?? [])
         state.append(.user, "And the week of January 3?")
         state.append(.assistant, "You're working 5 days that week.",
-                     cards: [.schedule(ScheduleCard(week, isFiltered: false, today: today, calendar: calendar, locale: .current))])
+                     cards: [.schedule(ScheduleCard(week, today: today, calendar: calendar, locale: .current))])
         return state
     }
     let store = Store(state: state, reducer: appReducer, services: ServiceContainer.createTestContainer(), middlewares: [])

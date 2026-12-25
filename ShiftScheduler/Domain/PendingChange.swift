@@ -26,6 +26,21 @@ enum PendingChange: Equatable, Sendable {
             false
         }
     }
+
+    /// This change with the reason from `repeated`, the same change drafted
+    /// again, if that one gives a reason.
+    nonisolated func takingReason(from repeated: PendingChange) -> PendingChange {
+        switch (self, repeated) {
+        case (.add(let date, let type, let notes), .add(_, _, let newNotes)):
+            .add(date: date, shiftType: type, notes: newNotes ?? notes)
+        case (.switchType(let shift, let type, let reason), .switchType(_, _, let newReason)):
+            .switchType(shift: shift, to: type, reason: newReason ?? reason)
+        case (.delete(let shift, let reason), .delete(_, let newReason)):
+            .delete(shift: shift, reason: newReason ?? reason)
+        default:
+            self
+        }
+    }
 }
 
 /// The kinds of change the assistant may propose.

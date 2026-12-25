@@ -250,6 +250,7 @@ struct AssistantToolEvaluation: Evaluation {
         schedule("When is my next day off?", dates: ["Next day off: Wed, Dec 2, 2026"], focus: "nextDayOff"),
         schedule("When is my next shift?", dates: ["Next shift: Evening (E) 15:00–23:00 at General on Thu, Dec 3, 2026"], focus: "nextShift"),
         schedule("When's my next night shift?", dates: ["Next Night shift: Night (N) 19:00–07:00 at General on Fri, Dec 4, 2026"], focus: "nextShift"),
+        schedule("When's my next Saturday shift?", dates: ["Next shift on the weekdays asked for: Night (N) 19:00–07:00 at General on Sat, Dec 5, 2026"], focus: "nextShift"),
         schedule("When is my next Saturday off?", dates: nil, focus: "nextDayOff"),
         schedule("When's my next vacation?", dates: ["Next Vacation: Vacation (V) All day at Home on Mon, Dec 14, 2026"], focus: "nextShift"),
         // Saturdays Dec 5 and 12 are nights.
@@ -464,7 +465,7 @@ enum AssistantEvaluationFixture {
 struct AssistantEvaluationTests {
     static let evaluation = AssistantToolEvaluation()
 
-    @Test(.evaluates(Self.evaluation, info: ["prompt": "v9", "dataset": "v9"]))
+    @Test(.evaluates(Self.evaluation, info: ["prompt": "v10", "dataset": "v10"]))
     func toolSelection() async throws {
         let result = EvaluationContext.current.result
         // Put each sample that missed, with the evaluator's reason, in the

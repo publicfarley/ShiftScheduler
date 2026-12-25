@@ -41,10 +41,11 @@ struct AssistantCardTests {
     }
 
     private static func card(
-        _ shifts: [ScheduledShift], from first: Date, to last: Date, weekdays: Set<Weekday> = []
+        _ shifts: [ScheduledShift], from first: Date, to last: Date, weekdays: Set<Weekday> = [],
+        subject: ScheduleCard.Subject = .shifts
     ) throws -> ScheduleCard {
         let digest = ScheduleDigest.make(shifts: shifts, range: DayRange(first: first, last: last), weekdays: weekdays, calendar: calendar)
-        return ScheduleCard(digest, isFiltered: !weekdays.isEmpty, today: try date(2026, 12, 24), calendar: calendar, locale: locale)
+        return ScheduleCard(digest, subject: subject, today: try date(2026, 12, 24), calendar: calendar, locale: locale)
     }
 
     @Test("A month is a calendar that keeps vacation apart from work")
@@ -76,7 +77,7 @@ struct AssistantCardTests {
         calendar.firstWeekday = 2
         let range = DayRange(first: try Self.date(2027, 1, 1), last: try Self.date(2027, 1, 31))
         let digest = ScheduleDigest.make(shifts: [], range: range, calendar: calendar)
-        let card = ScheduleCard(digest, isFiltered: false, today: range.first, calendar: calendar, locale: Self.locale)
+        let card = ScheduleCard(digest, today: range.first, calendar: calendar, locale: Self.locale)
         guard case .calendar(let symbols, let weeks) = card.layout else { Issue.record("Expected a calendar"); return }
         #expect(symbols == ["M", "T", "W", "T", "F", "S", "S"])
         #expect(weeks.first?.map { $0?.number } == [nil, nil, nil, nil, "1", "2", "3"])
@@ -89,7 +90,7 @@ struct AssistantCardTests {
         #expect(card.title == "Jan 3 – Jan 9, 2027")
         #expect(days.map(\.kind) == [.working, .working, .working, .off, .working, .working, .off])
         #expect(days[4].weekday == "Thu")
-        #expect(days[4].accessibilityLabel == "Thu, Jan 7, 2027: Evening Shift, 15:00–23:00")
+        #expect(days[4].accessibilityLabel == "Thu, Jan 7, 2027: Evening Shift, 15:00–23:00, Work")
         #expect(days[3].accessibilityLabel == "Wed, Jan 6, 2027: Off")
     }
 
@@ -118,8 +119,44 @@ struct AssistantCardTests {
         let card = try Self.card(shifts, from: first, to: last, weekdays: [.saturday])
         guard case .months(let months) = card.layout else { Issue.record("Expected months, got \(card.layout)"); return }
         #expect(months.count == 5)
-        #expect(months.first == .init(title: "January 2027", days: "2, 9, 16, 23, 30"))
-        #expect(months.last == .init(title: "May 2027", days: "1, 8, 15, 22"))
+        #expect(months.first == .init(title: "January 2027", days: "2, 9, 16, 23, 30", timeOff: nil))
+        #expect(months.last == .init(title: "May 2027", days: "1, 8, 15, 22", timeOff: nil))
+    }
+
+    @Test("Dates by month keep time off apart from the days worked or off", arguments: [ScheduleCard.Subject.shifts, .daysOff])
+    func monthsWithTimeOff(subject: ScheduleCard.Subject) throws {
+        // Every Saturday through May: vacation on January 9 and all of February,
+        // and otherwise worked, or off when days off were asked for.
+        let first = try Self.date(2027, 1, 1), last = try Self.date(2027, 5, 31)
+        let shifts = DayRange(first: first, last: last).days(calendar: Self.calendar).compactMap { date -> ScheduledShift? in
+            let parts = Self.calendar.dateComponents([.month, .day], from: date)
+            let isVacation = parts.month == 2 || (parts.month == 1 && parts.day == 9)
+            guard isVacation || subject == .shifts else { return nil }
+            return ScheduledShift(eventIdentifier: "\(date)", shiftType: isVacation ? Self.vacation : Self.day, date: date)
+        }
+        let card = try Self.card(shifts, from: first, to: last, weekdays: [.saturday], subject: subject)
+        guard case .months(let months) = card.layout else { Issue.record("Expected months, got \(card.layout)"); return }
+        #expect(months.first == .init(title: "January 2027", days: "2, 16, 23, 30", timeOff: "9"))
+        #expect(months.dropFirst().first == .init(title: "February 2027", days: nil, timeOff: "6, 13, 20, 27"))
+        #expect(months.last == .init(title: "May 2027", days: "1, 8, 15, 22, 29", timeOff: nil))
+    }
+
+    @Test("A title names the weekdays asked for, unless they are the whole range")
+    func filteredTitles() throws {
+        func title(_ first: Date, _ last: Date, _ weekdays: Set<Weekday>) throws -> String {
+            try Self.card([], from: first, to: last, weekdays: weekdays).title
+        }
+        let start = try Self.date(2026, 12, 1), end = try Self.date(2026, 12, 31)
+        #expect(try title(start, end, [.saturday]) == "Saturdays, December 2026")
+        #expect(try title(start, end, [.saturday, .sunday]) == "Weekends, December 2026")
+        #expect(try title(start, end, [.friday, .monday, .wednesday]) == "Mondays, Wednesdays and Fridays, December 2026")
+        #expect(try title(start, end, [.monday, .tuesday, .wednesday, .thursday, .friday]) == "Weekdays, December 2026")
+        #expect(try title(start, end, Set(Weekday.allCases)) == "December 2026")
+        // One matching day is named itself; a weekend is already only its two days.
+        #expect(try title(Self.date(2026, 12, 6), Self.date(2026, 12, 12), [.saturday]) == "Sat, Dec 12, 2026")
+        #expect(try title(Self.date(2026, 12, 5), Self.date(2026, 12, 6), [.saturday, .sunday]) == "Dec 5 – Dec 6")
+        // No Saturday in the range at all.
+        #expect(try title(Self.date(2026, 12, 7), Self.date(2026, 12, 9), [.saturday]) == "Dec 7 – Dec 9")
     }
 
     @Test("Ranges too long to draw keep only the totals")

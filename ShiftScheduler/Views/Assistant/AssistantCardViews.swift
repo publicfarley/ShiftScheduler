@@ -93,9 +93,17 @@ private struct ScheduleCardView: View {
                             Text(month.title)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            Text(month.days)
-                                .font(.subheadline)
-                                .monospacedDigit()
+                            if let days = month.days {
+                                Text(days)
+                                    .font(.subheadline)
+                                    .monospacedDigit()
+                            }
+                            if let timeOff = month.timeOff {
+                                Text("Time off: \(timeOff)")
+                                    .font(.subheadline)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -302,10 +310,12 @@ private struct SymbolBadge: View {
         duration: .scheduled(from: HourMinuteTime(hour: 7, minute: 0), to: HourMinuteTime(hour: 15, minute: 0)),
         title: "Day Shift", description: "", location: location
     )
+    let vacation = ShiftType(symbol: "V", duration: .allDay, title: "Vacation", description: "", location: location)
     let shifts = range.days(calendar: calendar)
         .filter { Weekday.of($0, calendar: calendar) == .saturday }
-        .map { ScheduledShift(eventIdentifier: "\($0)", shiftType: day, date: $0) }
+        .enumerated()
+        .map { ScheduledShift(eventIdentifier: "\($0)", shiftType: (4...9).contains($0) ? vacation : day, date: $1) }
     let digest = ScheduleDigest.make(shifts: shifts, range: range, weekdays: [.saturday], calendar: calendar)
-    AssistantCardView(card: .schedule(ScheduleCard(digest, isFiltered: true, today: first, calendar: calendar, locale: .current)))
+    AssistantCardView(card: .schedule(ScheduleCard(digest, today: first, calendar: calendar, locale: .current)))
         .padding()
 }

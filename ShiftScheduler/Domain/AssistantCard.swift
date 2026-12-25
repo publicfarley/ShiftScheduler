@@ -20,7 +20,7 @@ nonisolated struct CardDay: Equatable, Sendable, Identifiable {
     let isToday: Bool
     let kind: ScheduleDigest.Day.Kind
     let entries: [ScheduleDigest.Entry]
-    /// "Thu, Jan 7, 2027: Evening Shift, 15:00–23:00"
+    /// "Thu, Jan 7, 2027: Evening Shift, 15:00–23:00, Work"
     let accessibilityLabel: String
 
     var id: Date { date }
@@ -35,8 +35,10 @@ nonisolated struct CardDay: Equatable, Sendable, Identifiable {
         kind = day.kind
         entries = day.entries
         let described = day.entries.map { entry in
-            let hours = entry.hours.isEmpty ? "" : ", \(entry.hours)"
-            return entry.title + hours + (entry.isSickDay ? ", sick day" : "")
+            // Where time off is spent doesn't matter, so the card leaves it out too.
+            let location = entry.isTimeOff ? "" : entry.location ?? ""
+            let details = [entry.hours, location, entry.isSickDay ? "sick day" : ""].filter { !$0.isEmpty }
+            return ([entry.title] + details).joined(separator: ", ")
         }
         accessibilityLabel = ScheduleDigest.dayLabel(day.date, calendar: calendar, locale: locale)
             + ": " + (described.isEmpty ? "Off" : described.joined(separator: "; "))
@@ -117,8 +119,11 @@ nonisolated struct ScheduleCard: Equatable, Sendable {
     struct MonthRow: Equatable, Sendable {
         /// "January 2027"
         let title: String
-        /// "2, 9, 16"
-        let days: String
+        /// "2, 9, 16": the days worked, or the days off when those were asked for.
+        /// Nil when the month has only time off.
+        let days: String?
+        /// "23, 30": days of vacation, leave and the like, kept apart from the rest.
+        let timeOff: String?
     }
 
     struct TypeRow: Equatable, Sendable {
@@ -130,7 +135,8 @@ nonisolated struct ScheduleCard: Equatable, Sendable {
         let isTimeOff: Bool
     }
 
-    /// "January 2027", "Sat, Dec 5, 2026" or "Dec 24, 2026 – Jan 22, 2027"
+    /// "January 2027", "Sat, Dec 5, 2026" or "Dec 24, 2026 – Jan 22, 2027", with
+    /// any weekdays asked for: "Saturdays, January 2027"
     let title: String
     let shiftCount: Int
     let timeOffDayCount: Int
@@ -153,11 +159,10 @@ nonisolated struct ScheduleCard: Equatable, Sendable {
     static let maxCalendarDays = 62
 
     /// - Parameters:
-    ///   - isFiltered: whether the digest covers only some weekdays, which a
-    ///     calendar would wrongly show as gaps.
-    ///   - subject: which of those weekdays to list when the range is long.
-    init(_ digest: ScheduleDigest, isFiltered: Bool, subject: Subject = .shifts, today: Date, calendar: Calendar, locale: Locale) {
-        title = Self.title(digest.range, today: today, calendar: calendar, locale: locale)
+    ///   - subject: which days to list when the digest covers only some weekdays
+    ///     of a long range.
+    init(_ digest: ScheduleDigest, subject: Subject = .shifts, today: Date, calendar: Calendar, locale: Locale) {
+        title = Self.title(digest, today: today, calendar: calendar, locale: locale)
         shiftCount = digest.shiftCount
         timeOffDayCount = digest.timeOffDayCount
         dayOffCount = digest.dayOffCount
@@ -167,6 +172,8 @@ nonisolated struct ScheduleCard: Equatable, Sendable {
         // looks at a month, where the Saturdays off would only be noise. "My next
         // Saturday off" is the reverse.
         let spansDays = digest.range.dayCount(calendar: calendar)
+        // Only some weekdays: a calendar would wrongly show the others as gaps.
+        let isFiltered = days.count < spansDays
         if spansDays <= Self.maxListDays {
             layout = .list(days)
         } else if isFiltered {
@@ -207,7 +214,14 @@ nonisolated struct ScheduleCard: Equatable, Sendable {
         let style = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
         let months = Dictionary(grouping: days) { calendar.dateInterval(of: .month, for: $0.date)?.start ?? $0.date }
         return .months(months.sorted { $0.key < $1.key }.map { month, days in
-            MonthRow(title: month.formatted(style.month(.wide).year()), days: days.map(\.number).joined(separator: ", "))
+            func numbers(_ days: [CardDay]) -> String? {
+                days.isEmpty ? nil : days.map(\.number).joined(separator: ", ")
+            }
+            return MonthRow(
+                title: month.formatted(style.month(.wide).year()),
+                days: numbers(days.filter { $0.kind != .timeOff }),
+                timeOff: numbers(days.filter { $0.kind == .timeOff })
+            )
         })
     }
 
@@ -223,6 +237,27 @@ nonisolated struct ScheduleCard: Equatable, Sendable {
         cells += Array(repeating: nil, count: (7 - cells.count % 7) % 7)
         let weeks = stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<$0 + 7]) }
         return .calendar(weekdaySymbols: symbols, weeks: weeks)
+    }
+
+    /// Names the weekdays when the digest covers only some of the range, so
+    /// the counts don't read as totals for all of it.
+    private static func title(_ digest: ScheduleDigest, today: Date, calendar: Calendar, locale: Locale) -> String {
+        let range = title(digest.range, today: today, calendar: calendar, locale: locale)
+        guard let first = digest.days.first, digest.days.count < digest.range.dayCount(calendar: calendar) else { return range }
+        if digest.days.count == 1 {
+            return ScheduleDigest.dayLabel(first.date, calendar: calendar, locale: locale)
+        }
+        return "\(names(of: Set(digest.days.map { Weekday.of($0.date, calendar: calendar) }))), \(range)"
+    }
+
+    /// "Saturdays", "Mondays, Wednesdays and Fridays", "Weekends" or "Weekdays"
+    private static func names(of weekdays: Set<Weekday>) -> String {
+        let weekend: Set<Weekday> = [.saturday, .sunday]
+        if weekdays == weekend { return "Weekends" }
+        if weekdays == Set(Weekday.allCases).subtracting(weekend) { return "Weekdays" }
+        let names = Weekday.allCases.filter(weekdays.contains).map { "\($0.name.capitalized)s" }
+        guard names.count > 1, let last = names.last else { return names.joined() }
+        return names.dropLast().joined(separator: ", ") + " and " + last
     }
 
     private static func title(_ range: DayRange, today: Date, calendar: Calendar, locale: Locale) -> String {

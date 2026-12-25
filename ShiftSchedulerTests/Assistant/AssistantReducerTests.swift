@@ -59,7 +59,7 @@ struct AssistantReducerTests {
         calendar.timeZone = .gmt
         let day = Date(timeIntervalSince1970: 0)
         let digest = ScheduleDigest.make(shifts: [], range: DayRange(first: day, last: day), calendar: calendar)
-        return .schedule(ScheduleCard(digest, isFiltered: false, today: day, calendar: calendar, locale: Locale(identifier: "en_US_POSIX")))
+        return .schedule(ScheduleCard(digest, today: day, calendar: calendar, locale: Locale(identifier: "en_US_POSIX")))
     }()
 
     @Test("Cards are attached to the answer they belong to, not the next one")

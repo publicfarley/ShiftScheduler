@@ -19,10 +19,14 @@ actor ProposalInbox {
     private var drafted: PendingChange?
 
     /// Keeps the first change drafted in a turn, since the app shows a single
-    /// card, unless `replacing` says this one corrects it. Returns the change
-    /// on the card, which is a different one when an earlier draft was kept.
+    /// card, unless `replacing` says this one corrects it. Repeating that change
+    /// can still add a reason to it. Returns the change on the card, which is a
+    /// different one when an earlier draft was kept.
     func post(_ change: PendingChange, replacing: Bool) -> PendingChange {
-        let kept = replacing ? change : drafted ?? change
+        var kept = change
+        if let drafted, !replacing {
+            kept = drafted.isSameChange(as: change) ? drafted.takingReason(from: change) : drafted
+        }
         drafted = kept
         return kept
     }
@@ -152,9 +156,10 @@ nonisolated struct GetScheduleTool: Tool {
             upcoming = try await upcomingShifts(for: range)
         }
         var named: NextOfType?
-        if arguments.focus == .nextShift, let title = arguments.nextShiftType, !title.isEmpty,
+        let title = arguments.nextShiftType ?? ""
+        if arguments.focus == .nextShift, !(title.isEmpty && weekdays.isEmpty),
            let search = NextOfType.search(for: range, now: clock.now(), calendar: calendar) {
-            named = try await nextOfType(title, search: search, weekdays: weekdays)
+            named = try await next(title, search: search, weekdays: weekdays)
             if named == nil {
                 let titles = Set(try await persistence.loadShiftTypes().map(\.title)).sorted()
                 guard let known = titles.first(where: { $0.caseInsensitiveCompare(title) == .orderedSame }) else {
@@ -163,7 +168,7 @@ nonisolated struct GetScheduleTool: Tool {
                 named = NextOfType(title: known, isTimeOff: false, next: nil, searched: search, isFiltered: !weekdays.isEmpty)
             }
         }
-        if let card = card(focus: arguments.focus, digest: digest, upcoming: upcoming, named: named, isFiltered: !weekdays.isEmpty) {
+        if let card = card(focus: arguments.focus, digest: digest, upcoming: upcoming, named: named) {
             await cards.post(card)
         }
         let typeLine = named?.render(now: clock.now(), calendar: calendar, locale: clock.locale)
@@ -172,18 +177,16 @@ nonisolated struct GetScheduleTool: Tool {
         return [typeLine, upcomingLines, rendered, LookupHint.change].compactMap { $0 }.joined(separator: "\n")
     }
 
-    /// Looks the title up in the calendar itself, so a type created or renamed
-    /// during the chat is found. Nil when no shift in `search` has it.
-    private func nextOfType(_ title: String, search: DayRange, weekdays: Set<Weekday>) async throws -> NextOfType? {
+    /// The next shift with this title, or of any type when it's empty. Looks the
+    /// title up in the calendar itself, so a type created or renamed during the
+    /// chat is found. Nil when no shift in `search` has it.
+    private func next(_ title: String, search: DayRange, weekdays: Set<Weekday>) async throws -> NextOfType? {
         let calendar = clock.calendar
-        return NextOfType.make(
-            title: title,
-            shifts: try await calendarService.loadShifts(from: search.first, to: search.endExclusive(calendar: calendar)),
-            searched: search,
-            weekdays: weekdays,
-            now: clock.now(),
-            calendar: calendar
-        )
+        let now = clock.now()
+        let shifts = try await calendarService.loadShifts(from: search.first, to: search.endExclusive(calendar: calendar))
+        return title.isEmpty
+            ? NextOfType.anyWork(shifts: shifts, searched: search, weekdays: weekdays, now: now, calendar: calendar)
+            : NextOfType.make(title: title, shifts: shifts, searched: search, weekdays: weekdays, now: now, calendar: calendar)
     }
 
     private static func unknownType(_ title: String, known: [String]) -> String {
@@ -191,10 +194,10 @@ nonisolated struct GetScheduleTool: Tool {
             + "If the user meant one of these, call getSchedule again with that title; otherwise tell them."
     }
 
-    /// The card for this lookup. A next-shift question that names other days
-    /// ("my next Saturday shift") has no `upcoming`, so it shows the schedule.
+    /// The card for this lookup. A next-day-off question that names weekdays
+    /// ("my next Saturday off") has no `upcoming`, so it lists those days.
     /// Nil when the user asked for a next shift or day off and there is none.
-    private func card(focus: ScheduleFocus, digest: ScheduleDigest, upcoming: UpcomingShifts?, named: NextOfType?, isFiltered: Bool) -> AssistantCard? {
+    private func card(focus: ScheduleFocus, digest: ScheduleDigest, upcoming: UpcomingShifts?, named: NextOfType?) -> AssistantCard? {
         let now = clock.now()
         if let named {
             return UpcomingCard.next(named, now: now, calendar: clock.calendar, locale: clock.locale).map(AssistantCard.upcoming)
@@ -207,7 +210,6 @@ nonisolated struct GetScheduleTool: Tool {
         default:
             return .schedule(ScheduleCard(
                 digest,
-                isFiltered: isFiltered,
                 subject: focus == .nextDayOff || focus == .daysOff ? .daysOff : .shifts,
                 today: now,
                 calendar: clock.calendar,
