@@ -77,26 +77,32 @@ nonisolated struct DayRange: Equatable, Sendable {
     /// Start of the last day (inclusive).
     let last: Date
 
-    /// Every day in the range, in order.
+    /// The start of every day in the range, in order.
     func days(calendar: Calendar) -> [Date] {
         var result: [Date] = []
         var day = first
         while day <= last {
             result.append(day)
             guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
-            day = next
+            // Where clocks change at midnight, a day can start at 01:00. Without
+            // this, every later day would too, and the last would be missed.
+            day = calendar.startOfDay(for: next)
         }
         return result
     }
 
-    /// Number of days in the range.
+    /// Number of days in the range. Counted from noon to noon, since days don't
+    /// all start at the same time where clocks change at midnight.
     func dayCount(calendar: Calendar) -> Int {
-        (calendar.dateComponents([.day], from: first, to: last).day ?? 0) + 1
+        func noon(_ day: Date) -> Date {
+            calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day) ?? day
+        }
+        return (calendar.dateComponents([.day], from: noon(first), to: noon(last)).day ?? 0) + 1
     }
 
     /// Exclusive end instant: the start of the day after `last`.
     func endExclusive(calendar: Calendar) -> Date {
-        calendar.date(byAdding: .day, value: 1, to: last) ?? last
+        calendar.date(byAdding: .day, value: 1, to: last).map(calendar.startOfDay) ?? last
     }
 }
 

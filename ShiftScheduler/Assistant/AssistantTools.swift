@@ -24,8 +24,10 @@ actor ProposalInbox {
     /// different one when an earlier draft was kept.
     func post(_ change: PendingChange, replacing: Bool) -> PendingChange {
         var kept = change
-        if let drafted, !replacing {
-            kept = drafted.isSameChange(as: change) ? drafted.takingReason(from: change) : drafted
+        if let drafted, drafted.isSameChange(as: change) {
+            kept = drafted.takingReason(from: change)
+        } else if let drafted, !replacing {
+            kept = drafted
         }
         drafted = kept
         return kept
@@ -158,7 +160,7 @@ nonisolated struct GetScheduleTool: Tool {
         var named: NextOfType?
         let title = arguments.nextShiftType ?? ""
         if arguments.focus == .nextShift, !(title.isEmpty && weekdays.isEmpty),
-           let search = NextOfType.search(for: range, now: clock.now(), calendar: calendar) {
+           let search = NextOfType.search(for: range, weekdays: weekdays, now: clock.now(), calendar: calendar) {
             named = try await next(title, search: search, weekdays: weekdays)
             if named == nil {
                 let titles = Set(try await persistence.loadShiftTypes().map(\.title)).sorted()

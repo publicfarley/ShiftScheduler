@@ -277,6 +277,27 @@ struct AssistantToolsTests {
         #expect(result.card?.heading == "Upcoming shift")
     }
 
+    @Test("The first shift in a later period is never one from after it", arguments: [nil, "Night"] as [String?])
+    func nothingInJanuary(type: String?) async throws {
+        let february = try #require(Self.calendar.date(from: DateComponents(year: 2027, month: 2, day: 13)))
+        let shifts = [ScheduledShift(eventIdentifier: "f13", shiftType: Self.night, date: february)]
+        let result = try await Self.next(type, days: "January", weekdays: [.saturday], shifts: shifts)
+        let name = type.map { "\($0) shift" } ?? "shift"
+        #expect(result.output.hasPrefix(
+            "First \(name) from Fri, Jan 1, 2027 on the weekdays asked for: none scheduled through Sun, Jan 31, 2027\n"))
+        #expect(result.card == nil)
+    }
+
+    @Test("Naming the weekday as the day still finds a shift later today, or weeks away", arguments: ["next tuesday", "tuesday"])
+    func weekdayAsDay(days: String) async throws {
+        // It is 15:00 on Tuesday, December 1.
+        let tonight = try await Self.next(nil, days: days, weekdays: [.tuesday], shifts: [try Self.shift(Self.night, 12, 1, id: "n1")])
+        #expect(tonight.output.hasPrefix("Next shift on the weekdays asked for: Night (N) 19:00–07:00 at General on Tue, Dec 1, 2026 (today)\n"))
+        #expect(tonight.card?.countdown == "Today")
+        let later = try await Self.next(nil, days: days, weekdays: [.tuesday], shifts: [try Self.shift(Self.night, 12, 22, id: "n22")])
+        #expect(later.card?.countdown == "In 21 days")
+    }
+
     @Test("Asking which Saturdays are off lists those, not the worked ones")
     func saturdaysOffCard() async throws {
         let cards = try await Self.cards(days: "December", weekdays: [.saturday], focus: .daysOff, shifts: [try Self.shift(Self.night, 12, 5, id: "s5")])
@@ -445,7 +466,8 @@ struct AssistantToolsTests {
         let inbox = ProposalInbox()
         #expect(try await Self.draft(inbox, kind: kind, day: "friday", type: type).hasPrefix("Drafted:"))
         #expect(try await Self.draft(inbox, kind: kind, day: "friday", type: type, reason: "sick").hasPrefix("Drafted:"))
-        // The reason counts whichever draft gave it.
+        // The reason counts whichever draft gave it, even a repeat marked as a correction.
+        #expect(try await Self.draft(inbox, kind: kind, day: "friday", type: type, replacesDraft: true).hasPrefix("Drafted:"))
         #expect(try await Self.draft(inbox, kind: kind, day: "friday", type: type).hasPrefix("Drafted:"))
         let reason: String? = switch await inbox.take() {
         case .add(_, _, let notes): notes

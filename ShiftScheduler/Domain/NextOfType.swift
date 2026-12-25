@@ -14,13 +14,25 @@ nonisolated struct NextOfType: Equatable, Sendable {
     let searched: DayRange
     let isFiltered: Bool
 
-    /// The days to search for a question about `range`: from its first day, or
-    /// today if later, for at least the usual horizon. Nil when `range` is over.
-    static func search(for range: DayRange, now: Date, calendar: Calendar) -> DayRange? {
+    /// The days to search for a question about `range`. A range that has begun
+    /// is searched from today for at least the usual horizon; a later one
+    /// ("January") only to its end, so nothing after it is given as the answer.
+    /// Nil when `range` is over.
+    static func search(for range: DayRange, weekdays: Set<Weekday>, now: Date, calendar: Calendar) -> DayRange? {
         let today = calendar.startOfDay(for: now)
         guard range.last >= today else { return nil }
+        guard range.first <= today || isWeekdayAlone(range, weekdays: weekdays, today: today, calendar: calendar) else { return range }
         let horizon = calendar.date(byAdding: .day, value: UpcomingShifts.horizonDays - 1, to: today) ?? today
-        return DayRange(first: max(range.first, today), last: max(range.last, horizon))
+        return DayRange(first: today, last: max(range.last, horizon))
+    }
+
+    /// Whether `range` only repeats the weekday asked for. "My next Saturday
+    /// shift" can arrive as the day "next saturday", which skips today and says
+    /// nothing about later Saturdays.
+    private static func isWeekdayAlone(_ range: DayRange, weekdays: Set<Weekday>, today: Date, calendar: Calendar) -> Bool {
+        range.first == range.last
+            && weekdays == [Weekday.of(range.first, calendar: calendar)]
+            && DayRange(first: today, last: range.last).dayCount(calendar: calendar) <= 8
     }
 
     /// Nil when no shift in `shifts` has this title. Several types can share a

@@ -83,6 +83,25 @@ struct AssistantCardTests {
         #expect(weeks.first?.map { $0?.number } == [nil, nil, nil, nil, "1", "2", "3"])
     }
 
+    @Test("A month keeps every day where the clocks change at midnight", arguments: [1, 5])
+    func midnightClockChange(firstDay: Int) throws {
+        // In Chile, September 5, 2027 starts at 01:00.
+        var calendar = Self.calendar
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Santiago"))
+        func september(_ day: Int) throws -> Date {
+            calendar.startOfDay(for: try #require(calendar.date(from: DateComponents(year: 2027, month: 9, day: day, hour: 12))))
+        }
+        let range = DayRange(first: try september(firstDay), last: try september(30))
+        #expect(range.dayCount(calendar: calendar) == 31 - firstDay)
+        #expect(range.days(calendar: calendar) == (try (firstDay...30).map(september)))
+        #expect(try DayRange(first: september(1), last: september(5)).endExclusive(calendar: calendar) == september(6))
+
+        let digest = ScheduleDigest.make(shifts: [], range: range, calendar: calendar)
+        let card = ScheduleCard(digest, today: range.first, calendar: calendar, locale: Self.locale)
+        #expect(!card.title.contains("days"))
+        guard case .calendar = card.layout else { Issue.record("Expected a calendar, got \(card.layout)"); return }
+    }
+
     @Test("A week is a list of every day, days off included")
     func week() throws {
         let card = try Self.card(try Self.reportedMonth(), from: try Self.date(2027, 1, 3), to: try Self.date(2027, 1, 9))
