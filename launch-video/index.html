@@ -1,9 +1,9 @@
-<!doctype html><meta charset=utf8><style>@font-face{font-family:ASerif;src:url(/font/AnthropicSerif-Romans);font-weight:300 800}@font-face{font-family:ASans;src:url(/font/AnthropicSans-Romans);font-weight:300 800}body{margin:0;background:#222}canvas{width:100vw}</style><canvas id=c></canvas>
+<!doctype html><meta charset=utf8><style>body{margin:0;background:#222}canvas{width:100vw}</style><canvas id=c></canvas>
 <script src=engine.js></script><script src=scenes.js></script><script>
 const Q=new URLSearchParams(location.search),S=+(Q.get('s')||1),cv=document.getElementById('c');cv.width=W*S;cv.height=H*S;g=cv.getContext('2d',{willReadFrequently:false});
 let grain;function mkGrain(){grain=new OffscreenCanvas(W,H);const x=grain.getContext('2d'),d=x.createImageData(W,H);for(let j=0,i=0;j<H;j++)for(let k=0;k<W;k++,i+=4){const f=n2(k*.012,j*.012)*3+n2(k*.35,j*.07)*4+n2(k*.6,j*.6)*5;const v=250+f;d.data[i]=v;d.data[i+1]=v-1;d.data[i+2]=v-4;d.data[i+3]=255}x.putImageData(d,0,0)}
 function render(f){const t=f/FPS;g.setTransform(S,0,0,S,0,0);g.globalAlpha=1;q=1;AMP=1;B=floor(t*10);g.save();film(t/BEAT,t);g.restore();g.globalCompositeOperation='multiply';g.drawImage(grain,0,0,W,H);g.globalCompositeOperation='source-over'}
-(async()=>{try{await Promise.all([document.fonts.load('500 40px ASerif'),document.fonts.load('500 40px ASans')]);if(!document.fonts.check('500 40px ASerif'))throw Error('font');mkGrain();
+(async()=>{try{mkGrain();
 const l=Q.get('frames');if(l){for(;;){const r=await(await fetch('/next')).text();if(r=='done')break;render(+r);const b=await new Promise(r=>cv.toBlob(r,'image/jpeg',.96));await fetch('/frame/'+r,{method:'POST',body:b})}}
 else{let t0=performance.now();(function L(){render(floor((performance.now()-t0)/1000*FPS)%floor(DUR*FPS));requestAnimationFrame(L)})()}}catch(e){fetch('/err',{method:'POST',body:String(e.stack||e)})}})()
 </script>

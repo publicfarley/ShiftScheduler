@@ -42,16 +42,18 @@ function fill(p,c,{hatch,ang=-.8,gap=13,hw=4,ha=.35,k=1,off=2}={}){
       g.moveTo(cx+ca*-l-sa*(d+j),cy+sa*-l+ca*(d+j));g.lineTo(cx+ca*l-sa*(d+j2),cy+sa*l+ca*(d+j2))}g.stroke()}
   g.restore()}
 function shape(p,c,o={}){fill(p,c,o);ink(p,{w:o.w??6,c:o.line??C.slate,closed:true,k:o.k??0})}
-const FF={serif:'ASerif',sans:'ASans'};
+const FF={serif:'Georgia,"Times New Roman",serif',sans:'"Helvetica Neue",Helvetica,Arial,sans-serif'};
+// Georgia draws weights over 500 in its wide bold, so shrink those a little to keep lines clear of the art.
+const font=(size,f,wt)=>`${wt} ${f=='serif'&&wt>500?size*.9:size}px ${FF[f]}`;
 function txt(s,x,y,size,{f='serif',wt=500,c=C.slate,al='center',j=1,show=1,out=null,ow=10,pop=null}={}){
-  g.save();g.font=`${wt} ${size}px ${FF[f]}`;g.textAlign='left';g.textBaseline='alphabetic';const full=g.measureText(s).width,x0=al=='center'?x-full/2:al=='right'?x-full:x;
+  g.save();g.font=`${font(size,f,wt)}`;g.textAlign='left';g.textBaseline='alphabetic';const full=g.measureText(s).width,x0=al=='center'?x-full/2:al=='right'?x-full:x;
   const n=ceil(s.length*show);
   for(let pass=out?0:1;pass<2;pass++)for(let i=0;i<n;i++){if(s[i]==' ')continue;const px=x0+g.measureText(s.slice(0,i+1)).width-g.measureText(s[i]).width;const cw=g.measureText(s[i]).width;
     const e=pop?pop(i):1;if(e<=0)continue;
     g.save();g.translate(px+cw/2+(h2(i,B)-.5)*size*.016*j,y+(h2(i+50,B)-.5)*size*.02*j);g.rotate((h2(i+9,B)-.5)*.03*j);g.translate(0,-size*.3);g.scale(e,e);g.translate(-cw/2,size*.3);
     if(!pass){g.lineJoin='round';g.strokeStyle=out;g.lineWidth=ow;g.strokeText(s[i],0,0)}else{g.fillStyle=c;g.fillText(s[i],0,0)}g.restore()}
   g.restore();return full}
-const tw=(s,size,f='serif',wt=500)=>{g.font=`${wt} ${size}px ${FF[f]}`;return g.measureText(s).width};
+const tw=(s,size,f='serif',wt=500)=>{g.font=`${font(size,f,wt)}`;return g.measureText(s).width};
 function at(x,y,s,rot,fn,sy=s){g.save();g.translate(x,y);g.rotate(rot);g.scale(s,sy);const o=q;q=pow(2,round(Math.log2(max(1e-4,q*max(abs(s),abs(sy))))));fn();q=o;g.restore()}
 const cam=(cx,cy,s,rot,fn)=>at(W/2,H/2,s,rot,()=>{g.translate(-cx,-cy);fn()});
 const bg=c=>{g.fillStyle=c;g.fillRect(-W*2,-H*2,W*5,H*5)};
