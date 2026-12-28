@@ -58,7 +58,6 @@ struct DateShiftAssignmentView: View {
 /// Handles the actual assignment logic based on mode
 private struct AssignmentDetailsView: View {
     @Environment(\.reduxStore) var store
-    @Environment(\.dismiss) var dismiss
     @Binding var currentStage: DateShiftAssignmentView.AssignmentStage
 
     @State private var selectedShiftType: ShiftType? = nil
@@ -150,6 +149,21 @@ private struct AssignmentDetailsView: View {
             }
             .navigationTitle("Assign Shifts")
             .navigationBarTitleDisplayMode(.inline)
+            .alert(
+                "Couldn't Add Shifts",
+                isPresented: Binding(
+                    get: { store.state.schedule.currentError != nil },
+                    set: { isPresented in
+                        if !isPresented {
+                            Task { await store.dispatch(action: .schedule(.dismissError)) }
+                        }
+                    }
+                )
+            ) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text(errorText)
+            }
         }
     }
 
@@ -159,6 +173,16 @@ private struct AssignmentDetailsView: View {
             return "Apply the same shift type to all \(store.state.schedule.selectionCount) selected dates"
         case .differentShiftPerDate:
             return "Assign different shift types to individual dates"
+        }
+    }
+
+    /// The reason a bulk add failed. `localizedDescription` leaves it out for these two cases.
+    private var errorText: String {
+        switch store.state.schedule.currentError {
+        case .calendarEventCreationFailed(let reason), .unknown(let reason):
+            return reason
+        case let error:
+            return error?.localizedDescription ?? ""
         }
     }
 
@@ -269,6 +293,8 @@ private struct AssignmentDetailsView: View {
     // MARK: - Helpers
 
     private var canConfirm: Bool {
+        // The sheet stays up while shifts are added, so block a second tap
+        guard !store.state.schedule.isAddingToSelectedDates else { return false }
         let hasSelection = store.state.schedule.selectionCount > 0
 
         if store.state.schedule.bulkAddMode == .sameShiftForAll {
@@ -284,13 +310,11 @@ private struct AssignmentDetailsView: View {
             if let selectedShiftType = selectedShiftType {
                 Task {
                     await store.dispatch(action: .schedule(.bulkAddConfirmed(shiftType: selectedShiftType, notes: assignmentNotes)))
-                    dismiss()
                 }
             }
         } else {
             Task {
                 await store.dispatch(action: .schedule(.bulkAddDifferentShiftsConfirmed(assignments: store.state.schedule.dateShiftAssignments, notes: assignmentNotes)))
-                dismiss()
             }
         }
     }

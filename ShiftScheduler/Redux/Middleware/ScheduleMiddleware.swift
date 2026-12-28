@@ -692,13 +692,19 @@ func scheduleMiddleware(
         } catch {
             // Shifts created before the failure stay in the calendar, so record them
             await recordHistory(historyEntries, services: services, dispatch: dispatch)
-            let scheduleError = ScheduleError.calendarEventCreationFailed(error.localizedDescription)
+            let scheduleError = ScheduleError.calendarEventCreationFailed(
+                "\(error.localizedDescription). Shifts added before this error: \(createdShifts.count)."
+            )
             await dispatch(.schedule(.bulkAddCompleted(.failure(scheduleError))))
         }
 
-    case .bulkAddCompleted:
+    case .bulkAddCompleted(.success):
         // Reload shifts to refresh calendar view after bulk add completes
         await dispatch(.schedule(.loadShifts))
+
+    case .bulkAddCompleted(.failure):
+        // Show any shifts added before the failure. `.loadShifts` would clear the error.
+        await dispatch(.schedule(.loadShiftsAroundMonth(state.schedule.displayedMonth, monthOffset: 6)))
 
     case .toggleDateSelection:
         // No middleware side effects needed - reducer handles state update
@@ -793,7 +799,7 @@ func scheduleMiddleware(
 
                     // Dispatch error indicating partial failure
                     let failureError = ScheduleError.calendarEventCreationFailed(
-                        "Failed to add shift on \(date). \(createdShifts.count) shifts were created before this error."
+                        "Failed to add shift on \(date.formatted(date: .abbreviated, time: .omitted)). Shifts added before this error: \(createdShifts.count)."
                     )
                     await dispatch(.schedule(.bulkAddCompleted(.failure(failureError))))
                     return

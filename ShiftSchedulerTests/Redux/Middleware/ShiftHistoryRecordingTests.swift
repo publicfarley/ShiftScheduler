@@ -283,5 +283,29 @@ struct ShiftHistoryRecordingTests {
         await store.dispatch(action: kind.action(dates: dates, type: type))
 
         #expect(persistence.mockUndoStack.map(\.scheduledShiftDate) == [Self.date(20)])
+        // The error is still there after the reload, and says how far the add got.
+        guard case .calendarEventCreationFailed(let reason) = store.state.schedule.currentError else {
+            Issue.record("Expected a bulk add error, got \(String(describing: store.state.schedule.currentError))")
+            return
+        }
+        #expect(reason.contains("Shifts added before this error: 1"))
+    }
+
+    @Test("A bulk add refused for a date that has a shift keeps its error")
+    func refusedBulkAddKeepsError() async {
+        let type = ShiftTypeBuilder.nightShift()
+        let dates = [Self.date(20)]
+        var state = AppState()
+        state.schedule.scheduledShifts = [ScheduledShift(eventIdentifier: "e1", shiftType: type, date: Self.date(20))]
+        let store = Store(
+            state: state,
+            reducer: appReducer,
+            services: Self.services(calendar: MockCalendarService(), persistence: MockPersistenceService()),
+            middlewares: [scheduleMiddleware]
+        )
+
+        await store.dispatch(action: BulkAddKind.differentShifts.action(dates: dates, type: type))
+
+        #expect(store.state.schedule.currentError != nil)
     }
 }
