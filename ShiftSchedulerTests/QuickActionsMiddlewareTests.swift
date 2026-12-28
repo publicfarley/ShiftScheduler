@@ -101,9 +101,11 @@ struct QuickActionsMiddlewareTests {
     func deleteCreatesChangeLogEntry() async {
         let testShift = makeTestShift(date: Date())
         let mockPersistence = MockPersistenceService()
+        let mockCalendar = MockCalendarService()
+        mockCalendar.mockShifts = [testShift]
 
         let mockServices = ServiceContainer(
-            calendarService: MockCalendarService(),
+            calendarService: mockCalendar,
             persistenceService: mockPersistence,
             currentDayService: MockCurrentDayService(),
             timeChangeService: MockTimeChangeService()

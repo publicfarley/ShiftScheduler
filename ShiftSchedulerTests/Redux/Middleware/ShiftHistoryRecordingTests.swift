@@ -156,4 +156,62 @@ struct ShiftHistoryRecordingTests {
         #expect(persistence.mockUndoStack.map(\.id) == [older.id, entry.id])
         #expect(store.state.schedule.undoStack.map(\.id) == [older.id, entry.id])
     }
+
+    @Test("Undo after a delete from Today restores the deleted shift")
+    func undoAfterTodayDeleteRestoresShift() async throws {
+        let calendar = MockCalendarService()
+        let persistence = MockPersistenceService()
+        let type = ShiftTypeBuilder.nightShift()
+        let shift = ScheduledShift(eventIdentifier: "e1", shiftType: type, date: Self.date(20))
+        let older = Self.olderEntry()
+        calendar.mockShifts = [shift]
+        persistence.mockShiftTypes = [type]
+        persistence.mockUndoStack = [older]
+        var state = AppState()
+        state.today.deleteShiftConfirmationShift = shift
+        let store = Store(
+            state: state,
+            reducer: appReducer,
+            services: Self.services(calendar: calendar, persistence: persistence),
+            middlewares: [todayMiddleware, scheduleMiddleware]
+        )
+
+        await store.dispatch(action: .today(.deleteShiftConfirmed))
+
+        let entry = try #require(persistence.mockChangeLogEntries.last)
+        #expect(entry.changeType == .deleted)
+        #expect(persistence.mockUndoStack.map(\.id) == [older.id, entry.id])
+        #expect(store.state.schedule.undoStack.map(\.id) == [older.id, entry.id])
+
+        await store.dispatch(action: .schedule(.undo))
+
+        #expect(calendar.mockShifts.map(\.date) == [Self.date(20)])
+        #expect(persistence.mockUndoStack.map(\.id) == [older.id])
+    }
+
+    @Test("A switch from Today is logged and last on the undo stack")
+    func todaySwitchIsRecorded() async throws {
+        let calendar = MockCalendarService()
+        let persistence = MockPersistenceService()
+        let shift = ScheduledShift(eventIdentifier: "e1", shiftType: ShiftTypeBuilder.nightShift(), date: Self.date(20))
+        let older = Self.olderEntry()
+        calendar.mockShifts = [shift]
+        persistence.mockUndoStack = [older]
+        persistence.mockRedoStack = [Self.olderEntry()]
+        let recorder = ActionRecorder()
+
+        await todayMiddleware(
+            state: AppState(),
+            action: .today(.performSwitchShift(shift, ShiftTypeBuilder.morningShift(), nil)),
+            services: Self.services(calendar: calendar, persistence: persistence),
+            dispatch: { await recorder.record($0) }
+        )
+
+        let entry = try #require(persistence.mockChangeLogEntries.last)
+        #expect(entry.changeType == .switched)
+        #expect(persistence.mockUndoStack.map(\.id) == [older.id, entry.id])
+        #expect(persistence.mockRedoStack.isEmpty)
+        let actions = await recorder.actions
+        #expect(actions.contains(.schedule(.restoreUndoRedoStacks)))
+    }
 }

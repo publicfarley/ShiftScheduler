@@ -51,9 +51,6 @@ func todayMiddleware(
                     reason: reason
                 )
 
-                // Persist the change log entry
-                    try await services.persistenceService.addChangeLogEntry(entry)
-
                 // Update the calendar event with the new shift type
                 try await services.calendarService.updateShiftEvent(
                     eventIdentifier: shift.eventIdentifier,
@@ -61,14 +58,13 @@ func todayMiddleware(
                     date: shift.date
                 )
 
+                await recordHistory(entry, services: services, dispatch: dispatch)
+
                 // logger.debug("Shift \(shift.eventIdentifier) switched to \(newShiftType.title). Entry \(entry.id) saved.")
                 await dispatch(.today(.shiftSwitched(.success(()))))
 
                 // Reload shifts after switch to refresh from calendar
                 await dispatch(.today(.loadShifts))
-
-                // Reload change log to show the new entry
-                await dispatch(.changeLog(.loadChangeLogEntries))
             } catch {
         // logger.error("Failed to switch shift: \(error.localizedDescription)")
                 await dispatch(.today(.shiftSwitched(.failure(error))))
@@ -164,11 +160,10 @@ func todayMiddleware(
                 reason: nil
             )
 
-            // Persist the change log entry
-            try await services.persistenceService.addChangeLogEntry(entry)
-
             // Delete the shift from calendar
             try await services.calendarService.deleteShiftEvent(eventIdentifier: shiftToDelete.eventIdentifier)
+
+            await recordHistory(entry, services: services, dispatch: dispatch)
 
             // logger.debug("Shift \(shiftToDelete.eventIdentifier) deleted. Entry \(entry.id) saved.")
             await dispatch(.today(.shiftDeleted(.success(()))))
