@@ -199,7 +199,7 @@ struct ShiftDetailsView: View {
                 }
             }
         } message: {
-            Text("This shift will be permanently deleted. This action cannot be undone.")
+            Text("This shift will be removed from your calendar.")
         }
         .alert(
             "Can't Move Shift",

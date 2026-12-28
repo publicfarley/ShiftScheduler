@@ -238,7 +238,7 @@ struct EnhancedShiftCard: View {
             }
             Button("Cancel", role: .cancel) { }
         } message: {
-            Text("Are you sure you want to delete this shift? This action cannot be undone.")
+            Text("Are you sure you want to delete this shift?")
         }
         }
     }

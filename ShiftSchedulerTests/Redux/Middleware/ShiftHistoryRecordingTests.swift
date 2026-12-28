@@ -214,4 +214,74 @@ struct ShiftHistoryRecordingTests {
         let actions = await recorder.actions
         #expect(actions.contains(.schedule(.restoreUndoRedoStacks)))
     }
+
+    enum BulkAddKind: CaseIterable {
+        case sameShift, differentShifts
+
+        func action(dates: [Date], type: ShiftType) -> AppAction {
+            switch self {
+            case .sameShift:
+                return .schedule(.bulkAddConfirmed(shiftType: type, notes: "cover"))
+            case .differentShifts:
+                let assignments = Dictionary(uniqueKeysWithValues: dates.map { ($0, type) })
+                return .schedule(.bulkAddDifferentShiftsConfirmed(assignments: assignments, notes: "cover"))
+            }
+        }
+    }
+
+    private static func bulkStore(
+        dates: [Date],
+        calendar: MockCalendarService,
+        persistence: MockPersistenceService
+    ) -> Store<AppState, AppAction> {
+        var state = AppState()
+        state.schedule.selectedDates = Set(dates)
+        return Store(
+            state: state,
+            reducer: appReducer,
+            services: services(calendar: calendar, persistence: persistence),
+            middlewares: [scheduleMiddleware]
+        )
+    }
+
+    @Test("Each shift of a bulk add is last on the undo stack, in date order", arguments: BulkAddKind.allCases)
+    func bulkAddIsRecorded(kind: BulkAddKind) async throws {
+        let calendar = MockCalendarService()
+        let persistence = MockPersistenceService()
+        let type = ShiftTypeBuilder.nightShift()
+        let older = Self.olderEntry()
+        let dates = [Self.date(20), Self.date(21)]
+        persistence.mockShiftTypes = [type]
+        persistence.mockUndoStack = [older]
+        persistence.mockRedoStack = [Self.olderEntry()]
+        let store = Self.bulkStore(dates: dates, calendar: calendar, persistence: persistence)
+
+        await store.dispatch(action: kind.action(dates: dates, type: type))
+
+        let entries = persistence.mockChangeLogEntries
+        #expect(entries.map(\.scheduledShiftDate) == dates)
+        #expect(persistence.mockUndoStack.map(\.id) == [older.id] + entries.map(\.id))
+        #expect(persistence.mockRedoStack.isEmpty)
+        #expect(store.state.schedule.undoStack.map(\.id) == [older.id] + entries.map(\.id))
+
+        await store.dispatch(action: .schedule(.undo))
+
+        #expect(calendar.mockShifts.map(\.date) == [Self.date(20)])
+    }
+
+    @Test("Shifts created before a bulk add fails can still be undone", arguments: BulkAddKind.allCases)
+    func partialBulkAddIsRecorded(kind: BulkAddKind) async {
+        let calendar = MockCalendarService()
+        let persistence = MockPersistenceService()
+        let type = ShiftTypeBuilder.nightShift()
+        let dates = [Self.date(20), Self.date(21)]
+        // Already in the calendar but not loaded, so creating the second shift fails.
+        calendar.mockShifts = [ScheduledShift(eventIdentifier: "e1", shiftType: type, date: Self.date(21))]
+        persistence.mockShiftTypes = [type]
+        let store = Self.bulkStore(dates: dates, calendar: calendar, persistence: persistence)
+
+        await store.dispatch(action: kind.action(dates: dates, type: type))
+
+        #expect(persistence.mockUndoStack.map(\.scheduledShiftDate) == [Self.date(20)])
+    }
 }

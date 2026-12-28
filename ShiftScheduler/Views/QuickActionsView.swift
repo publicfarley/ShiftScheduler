@@ -245,7 +245,7 @@ struct QuickActionsView: View {
                 showDeleteConfirmation = false
             }
         } message: {
-            Text("Are you sure you want to delete this shift? This action cannot be undone.")
+            Text("Are you sure you want to delete this shift?")
         }
         .sheet(isPresented: $showEditNotesSheet) {
             EditNotesSheetView(isPresented: $showEditNotesSheet, shift: shift) { notes in

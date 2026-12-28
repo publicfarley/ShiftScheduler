@@ -654,10 +654,11 @@ func scheduleMiddleware(
         let userId = state.userProfile.userId
         let userDisplayName = state.userProfile.displayName
 
+        var createdShifts: [ScheduledShift] = []
+        var historyEntries: [ChangeLogEntry] = []
+
         do {
-            var createdShifts: [ScheduledShift] = []
             let calendarService = services.calendarService
-            let persistenceService = services.persistenceService
 
             // Loop through selected dates and create shifts
             for date in selectedDates.sorted() {
@@ -681,14 +682,16 @@ func scheduleMiddleware(
                     newShiftSnapshot: ShiftSnapshot(from: shiftType),
                     reason: notes.isEmpty ? nil : notes
                 )
-
-                // Persist change log entry
-                try await persistenceService.addChangeLogEntry(entry)
+                historyEntries.append(entry)
             }
+
+            await recordHistory(historyEntries, services: services, dispatch: dispatch)
 
             // Dispatch completion with created shifts
             await dispatch(.schedule(.bulkAddCompleted(.success(createdShifts))))
         } catch {
+            // Shifts created before the failure stay in the calendar, so record them
+            await recordHistory(historyEntries, services: services, dispatch: dispatch)
             let scheduleError = ScheduleError.calendarEventCreationFailed(error.localizedDescription)
             await dispatch(.schedule(.bulkAddCompleted(.failure(scheduleError))))
         }
@@ -750,8 +753,8 @@ func scheduleMiddleware(
             // MARK: - Bulk Create Phase
             // Validation passed, create all shifts
             var createdShifts: [ScheduledShift] = []
+            var historyEntries: [ChangeLogEntry] = []
             let calendarService = services.calendarService
-            let persistenceService = services.persistenceService
 
             // Sort by date for consistent ordering
             let sortedAssignments = assignments.sorted { $0.key < $1.key }
@@ -779,14 +782,14 @@ func scheduleMiddleware(
                         newShiftSnapshot: ShiftSnapshot(from: shiftType),
                         reason: notes?.isEmpty ?? true ? nil : notes
                     )
-
-                    // Persist change log entry
-                    try await persistenceService.addChangeLogEntry(entry)
+                    historyEntries.append(entry)
                 } catch {
                     // MARK: - Rollback on Error
                     // If any shift creation fails, we've already created some shifts
                     // Log this state but don't try to rollback (calendar events are already created)
                     logger.error("Failed to create shift on \(date): \(error.localizedDescription)")
+
+                    await recordHistory(historyEntries, services: services, dispatch: dispatch)
 
                     // Dispatch error indicating partial failure
                     let failureError = ScheduleError.calendarEventCreationFailed(
@@ -799,6 +802,8 @@ func scheduleMiddleware(
 
             // MARK: - Success Phase
             logger.debug("Successfully created \(createdShifts.count) shifts")
+
+            await recordHistory(historyEntries, services: services, dispatch: dispatch)
 
             // Dispatch completion with all created shifts
             await dispatch(.schedule(.bulkAddCompleted(.success(createdShifts))))
