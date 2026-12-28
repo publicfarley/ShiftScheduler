@@ -134,7 +134,7 @@ struct AssistantReducerTests {
         let state = assistantReducer(state: applying, scheduleAction: .shiftSwitched(.success(entry)))
         #expect(state.applyingChange == nil)
         #expect(state.messages.last?.role == .success)
-        #expect(state.messages.last?.text == "Switched to Day. You can undo it from Schedule.")
+        #expect(state.messages.last?.text == "Switched to Day. Ask me to undo it if you need to.")
     }
 
     @Test("A failed schedule result is reported as a failure")

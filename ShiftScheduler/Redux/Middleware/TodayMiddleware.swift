@@ -238,6 +238,21 @@ func todayMiddleware(
             }
 
             // No overlap - success!
+            await recordHistory(
+                ChangeLogEntry(
+                    id: UUID(),
+                    timestamp: Date(),
+                    userId: state.userProfile.userId,
+                    userDisplayName: state.userProfile.displayName,
+                    changeType: .created,
+                    scheduledShiftDate: createdShift.date,
+                    oldShiftSnapshot: nil,
+                    newShiftSnapshot: ShiftSnapshot(from: shiftType),
+                    reason: notesForEvent
+                ),
+                services: services,
+                dispatch: dispatch
+            )
             await dispatch(.today(.addShiftResponse(.success(createdShift))))
 
             // Reload today's shifts to refresh the UI

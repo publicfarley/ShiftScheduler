@@ -101,7 +101,7 @@ struct ScheduleReducerTests {
     // MARK: - Selected Date vs. Displayed Month
 
     private static func day(_ year: Int, _ month: Int, _ day: Int) -> Date {
-        Calendar.current.date(from: DateComponents(year: year, month: month, day: day))!
+        Calendar.current.date(from: DateComponents(year: year, month: month, day: day)) ?? .distantPast
     }
 
     @Test("displayedMonthChanged to another month clears the selected date")
@@ -362,8 +362,8 @@ struct ScheduleReducerTests {
         #expect(newState.currentError == nil)
     }
 
-    @Test("shiftSwitched success appends to undo stack and clears redo")
-    func testShiftSwitchedSuccessUpdatesStacks() {
+    @Test("shiftSwitched success closes the sheet and leaves the stacks to the restore")
+    func testShiftSwitchedSuccessLeavesStacks() {
         var state = ScheduleState()
         state.isSwitchingShift = true
         state.showSwitchShiftSheet = true
@@ -377,8 +377,8 @@ struct ScheduleReducerTests {
         #expect(newState.isSwitchingShift == false)
         #expect(newState.showSwitchShiftSheet == false)
         #expect(newState.showShiftDetail == false)
-        #expect(newState.undoStack.count == 1)
-        #expect(newState.redoStack.count == 0)  // Cleared
+        #expect(newState.undoStack == state.undoStack)
+        #expect(newState.redoStack == state.redoStack)
         #expect(newState.showSuccessToast == true)
     }
 

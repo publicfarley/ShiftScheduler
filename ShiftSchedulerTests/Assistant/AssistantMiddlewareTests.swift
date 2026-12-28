@@ -23,6 +23,7 @@ struct AssistantMiddlewareTests {
         let store: Store<AppState, AppAction>
         let assistant: MockAssistantService
         let calendar: MockCalendarService
+        let persistence: MockPersistenceService
         let recorder: ScheduleActionRecorder
         var state: AssistantState { store.state.assistant }
     }
@@ -31,13 +32,16 @@ struct AssistantMiddlewareTests {
         assistant: MockAssistantService = MockAssistantService(),
         includeScheduleMiddleware: Bool = false,
         calendarShifts: [ScheduledShift] = [],
+        savedUndoStack: [ChangeLogEntry] = [],
         configure: (inout AppState) -> Void = { _ in }
     ) -> Harness {
         let calendar = MockCalendarService()
         calendar.mockShifts = calendarShifts
+        let persistence = MockPersistenceService()
+        persistence.mockUndoStack = savedUndoStack
         let services = ServiceContainer(
             calendarService: calendar,
-            persistenceService: MockPersistenceService(),
+            persistenceService: persistence,
             currentDayService: CurrentDayService(),
             timeChangeService: MockTimeChangeService(),
             assistantService: assistant
@@ -52,7 +56,7 @@ struct AssistantMiddlewareTests {
         var middlewares: [Middleware<AppState, AppAction>] = [assistantMiddleware, recording]
         if includeScheduleMiddleware { middlewares.append(scheduleMiddleware) }
         let store = Store(state: state, reducer: appReducer, services: services, middlewares: middlewares)
-        return Harness(store: store, assistant: assistant, calendar: calendar, recorder: recorder)
+        return Harness(store: store, assistant: assistant, calendar: calendar, persistence: persistence, recorder: recorder)
     }
 
     @Test("Opening an empty chat resets the session and checks availability")
@@ -127,6 +131,33 @@ struct AssistantMiddlewareTests {
         #expect(harness.state.applyingChange == nil)
         #expect(harness.state.messages.last?.role == .success)
         #expect(harness.store.state.schedule.undoStack.count == 1)
+    }
+
+    @Test("A confirmed undo applies the saved change, with Schedule never opened")
+    func confirmedUndoUsesSavedHistory() async {
+        let date = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 0))
+        let entry = ChangeLogEntry(
+            timestamp: date,
+            userId: UUID(),
+            userDisplayName: "Tester",
+            changeType: .deleted,
+            scheduledShiftDate: date,
+            oldShiftSnapshot: ShiftSnapshot(from: Self.night)
+        )
+        let harness = Self.makeHarness(
+            assistant: MockAssistantService(script: [.proposed(.undo(entry))]),
+            includeScheduleMiddleware: true,
+            savedUndoStack: [entry]
+        ) { $0.assistant.availability = .available }
+
+        await harness.store.dispatch(action: .assistant(.send("undo")))
+        await harness.store.dispatch(action: .assistant(.confirmChange))
+
+        #expect(harness.calendar.createShiftEventCallCount == 1)
+        #expect(harness.persistence.mockUndoStack.isEmpty)
+        #expect(harness.persistence.mockRedoStack.map(\.id) == [entry.id])
+        #expect(harness.store.state.schedule.undoStack.isEmpty)
+        #expect(harness.store.state.schedule.redoStack.map(\.id) == [entry.id])
     }
 
     @Test("A failure becomes a chat message, and an unavailable model updates availability")

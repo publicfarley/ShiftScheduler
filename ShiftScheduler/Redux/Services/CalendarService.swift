@@ -101,9 +101,10 @@ final class CalendarService: CalendarServiceProtocol, @unchecked Sendable {
 
         // Convert events to scheduled shifts
         var shifts: [ScheduledShift] = []
+        let shiftTypes = try await shiftTypeRepository.fetchAll()
 
         for event in events {
-            guard let shift = try await convertEventToShift(event) else {
+            guard let shift = convertEventToShift(event, shiftTypes: shiftTypes) else {
                 logger.debug("Failed to convert event: \(event.title)")
                 continue
             }
@@ -152,7 +153,7 @@ final class CalendarService: CalendarServiceProtocol, @unchecked Sendable {
               event.calendar?.calendarIdentifier == appCalendar.calendarIdentifier else {
             return nil
         }
-        return try await convertEventToShift(event)
+        return convertEventToShift(event, shiftTypes: try await shiftTypeRepository.fetchAll())
     }
 
     func loadShiftsAroundMonth(_ pivotMonth: Date, monthOffset: Int = 6) async throws -> (shifts: [ScheduledShift], rangeStart: Date, rangeEnd: Date) {
@@ -952,7 +953,7 @@ final class CalendarService: CalendarServiceProtocol, @unchecked Sendable {
         )
     }
 
-    private func convertEventToShift(_ event: EKEvent) async throws -> ScheduledShift? {
+    private func convertEventToShift(_ event: EKEvent, shiftTypes: [ShiftType]) -> ScheduledShift? {
         // Extract shift type ID from event notes
         // Notes format: "SHIFT_TYPE_UUID|SICK_DAY:true\n---\nuser notes" or just "SHIFT_TYPE_UUID"
         guard let notes = event.notes else {
@@ -966,8 +967,6 @@ final class CalendarService: CalendarServiceProtocol, @unchecked Sendable {
             return nil
         }
 
-        // Load shift type from repository
-        let shiftTypes = try await shiftTypeRepository.fetchAll()
         guard let shiftType = shiftTypes.first(where: { $0.id == shiftTypeId }) else {
             logger.warning("Shift type \(shiftTypeId) not found for event '\(event.title)'")
             return nil

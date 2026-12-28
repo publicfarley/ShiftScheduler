@@ -55,6 +55,12 @@ func assistantMiddleware(
 
     case .confirmChange:
         guard let change = state.assistant.applyingChange else { return }
+        // Undo and redo act on the in-memory stacks, which are empty until
+        // Schedule has been opened. The draft was made from the saved ones.
+        switch change {
+        case .undo, .redo: await dispatch(.schedule(.restoreUndoRedoStacks))
+        case .add, .switchType, .delete: break
+        }
         // Dispatch waits for the schedule feature to finish applying the change.
         await dispatch(.schedule(scheduleAction(applying: change)))
         // The schedule feature refreshes Schedule; Today keeps its own copy of the shifts.

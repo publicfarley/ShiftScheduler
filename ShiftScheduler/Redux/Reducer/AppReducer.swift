@@ -414,14 +414,12 @@ func scheduleReducer(state: ScheduleState, action: ScheduleAction) -> ScheduleSt
         state.isSwitchingShift = true
         state.currentError = nil
 
-    case .shiftSwitched(.success(let operation)):
+    case .shiftSwitched(.success):
         state.isSwitchingShift = false
         state.showSwitchShiftSheet = false
         state.showShiftDetail = false
         state.successMessage = "Shift switched successfully"
         state.showSuccessToast = true
-        state.undoStack.append(operation)
-        state.redoStack.removeAll()
 
     case .shiftSwitched(.failure(let error)):
         state.isSwitchingShift = false

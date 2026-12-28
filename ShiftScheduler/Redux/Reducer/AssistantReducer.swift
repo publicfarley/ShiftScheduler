@@ -138,9 +138,9 @@ func scheduleAction(applying change: PendingChange) -> ScheduleAction {
 enum AssistantChangeText {
     static func done(_ change: PendingChange) -> String {
         switch change {
-        case .add(_, let type, _): "Added \(type.title). You can undo it from Schedule."
-        case .switchType(_, let type, _): "Switched to \(type.title). You can undo it from Schedule."
-        case .delete(let shift, _): "Deleted \(shift.shiftType?.title ?? "the shift"). You can undo it from Schedule."
+        case .add(_, let type, _): "Added \(type.title). Ask me to undo it if you need to."
+        case .switchType(_, let type, _): "Switched to \(type.title). Ask me to undo it if you need to."
+        case .delete(let shift, _): "Deleted \(shift.shiftType?.title ?? "the shift"). Ask me to undo it if you need to."
         case .undo: "Undone."
         case .redo: "Redone."
         }

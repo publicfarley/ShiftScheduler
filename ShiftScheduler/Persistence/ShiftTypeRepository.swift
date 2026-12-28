@@ -18,6 +18,8 @@ actor ShiftTypeRepository: Sendable {
     private let cloudStore: any ShiftTypeCloudStore
     /// CloudKit saves and deletes started by `save` and `delete`
     private var pendingCloudWrites = PendingCloudWrites()
+    /// The sync started by a read, while it runs
+    private var backgroundSync: Task<Void, Never>?
 
     init(directoryURL: URL? = nil, cloudStore: any ShiftTypeCloudStore = CloudKitManager()) {
         self.directoryURL = directoryURL ?? Self.defaultDirectory
@@ -36,12 +38,21 @@ actor ShiftTypeRepository: Sendable {
         // 1. Load from local JSON cache first (fast, doesn't block UI)
         let localShiftTypes = try fetchLocal()
 
-        // 2. Try to sync from CloudKit in background (don't block on failure)
-        Task {
-            await syncFromCloudKit()
+        // 2. Try to sync from CloudKit in background (don't block on failure),
+        // unless an earlier read's sync is still running
+        if backgroundSync == nil {
+            backgroundSync = Task {
+                await syncFromCloudKit()
+                backgroundSync = nil
+            }
         }
 
         return localShiftTypes
+    }
+
+    /// Waits for the background sync in progress, if any.
+    func finishBackgroundSync() async {
+        await backgroundSync?.value
     }
 
     /// Fetch from local JSON cache only

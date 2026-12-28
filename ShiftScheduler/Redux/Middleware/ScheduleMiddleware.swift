@@ -144,6 +144,21 @@ func scheduleMiddleware(
             }
 
             // No overlap - success!
+            await recordHistory(
+                ChangeLogEntry(
+                    id: UUID(),
+                    timestamp: Date(),
+                    userId: state.userProfile.userId,
+                    userDisplayName: state.userProfile.displayName,
+                    changeType: .created,
+                    scheduledShiftDate: createdShift.date,
+                    oldShiftSnapshot: nil,
+                    newShiftSnapshot: ShiftSnapshot(from: shiftType),
+                    reason: notesForEvent
+                ),
+                services: services,
+                dispatch: dispatch
+            )
             await dispatch(.schedule(.addShiftResponse(.success(createdShift))))
 
             // Reload shifts to refresh the UI (around the displayed month)
@@ -199,19 +214,10 @@ func scheduleMiddleware(
                 reason: nil
             )
 
-            // Persist the change log entry
-            try await services.persistenceService.addChangeLogEntry(entry)
-
             // Delete the event from calendar
             try await services.calendarService.deleteShiftEvent(eventIdentifier: shift.eventIdentifier)
 
-            // Save updated undo/redo stacks
-            var undoStack = state.schedule.undoStack
-            undoStack.append(entry)
-            try await services.persistenceService.saveUndoRedoStacks(
-                undo: undoStack,
-                redo: [] // Clear redo stack on new operation
-            )
+            await recordHistory(entry, services: services, dispatch: dispatch)
 
             logger.debug("Shift deleted successfully")
             await dispatch(.schedule(.shiftDeleted(.success(()))))
@@ -311,9 +317,6 @@ func scheduleMiddleware(
                 reason: reason
             )
 
-            // Persist the change log entry
-            try await services.persistenceService.addChangeLogEntry(entry)
-
             // Update the calendar event with the new shift type
             try await services.calendarService.updateShiftEvent(
                 eventIdentifier: shift.eventIdentifier,
@@ -321,22 +324,13 @@ func scheduleMiddleware(
                 date: shift.date
             )
 
-            // Save updated undo/redo stacks
-            var undoStack = state.schedule.undoStack
-            undoStack.append(entry)
-            try await services.persistenceService.saveUndoRedoStacks(
-                undo: undoStack,
-                redo: [] // Clear redo stack on new operation
-            )
+            await recordHistory(entry, services: services, dispatch: dispatch)
 
             // logger.debug("Shift switched successfully")
             await dispatch(.schedule(.shiftSwitched(.success(entry))))
 
             // Reload shifts after switch to refresh from calendar
             await dispatch(.schedule(.loadShiftsAroundMonth(state.schedule.displayedMonth, monthOffset: 6)))
-
-            // Reload change log to show the new entry
-            await dispatch(.changeLog(.loadChangeLogEntries))
         } catch {
             // logger.error("Failed to switch shift: \(error.localizedDescription)")
             let scheduleError = ScheduleError.shiftSwitchFailed(error.localizedDescription)
