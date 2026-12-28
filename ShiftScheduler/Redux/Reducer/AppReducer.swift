@@ -680,6 +680,13 @@ func scheduleReducer(state: ScheduleState, action: ScheduleAction) -> ScheduleSt
         state.successMessage = "\(shifts.count) shifts added"
         state.showSuccessToast = true
 
+    case .bulkAddPartiallyAdded(let dates):
+        // Leave only the dates still to add, so Confirm can be pressed again
+        state.selectedDates.subtract(dates)
+        for date in dates {
+            state.dateShiftAssignments.removeValue(forKey: date)
+        }
+
     case .bulkAddCompleted(.failure(let error)):
         state.isAddingToSelectedDates = false
         state.currentError = error

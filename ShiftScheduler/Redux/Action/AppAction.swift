@@ -497,6 +497,9 @@ enum ScheduleAction: Equatable {
     /// Bulk add was confirmed with shift type selection
     case bulkAddConfirmed(shiftType: ShiftType, notes: String)
 
+    /// Shifts were added for these dates before a bulk add failed
+    case bulkAddPartiallyAdded(dates: [Date])
+
     /// Bulk add completed
     case bulkAddCompleted(Result<[ScheduledShift], ScheduleError>)
 
@@ -695,6 +698,8 @@ enum ScheduleAction: Equatable {
             return true
         case let (.bulkAddConfirmed(lhsType, lhsNotes), .bulkAddConfirmed(rhsType, rhsNotes)):
             return lhsType.id == rhsType.id && lhsNotes == rhsNotes
+        case let (.bulkAddPartiallyAdded(lhs), .bulkAddPartiallyAdded(rhs)):
+            return lhs == rhs
         case (.bulkAddCompleted(.success), .bulkAddCompleted(.success)),
              (.bulkAddCompleted(.failure), .bulkAddCompleted(.failure)):
             return true

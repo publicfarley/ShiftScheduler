@@ -232,10 +232,12 @@ struct ShiftHistoryRecordingTests {
     private static func bulkStore(
         dates: [Date],
         calendar: MockCalendarService,
-        persistence: MockPersistenceService
+        persistence: MockPersistenceService,
+        assignments: [Date: ShiftType] = [:]
     ) -> Store<AppState, AppAction> {
         var state = AppState()
         state.schedule.selectedDates = Set(dates)
+        state.schedule.dateShiftAssignments = assignments
         return Store(
             state: state,
             reducer: appReducer,
@@ -288,6 +290,56 @@ struct ShiftHistoryRecordingTests {
             Issue.record("Expected a bulk add error, got \(String(describing: store.state.schedule.currentError))")
             return
         }
+        #expect(reason.contains("Shifts added before this error: 1"))
+    }
+
+    @Test("After a bulk add fails part way, only the dates still to add stay selected", arguments: BulkAddKind.allCases)
+    func partialBulkAddCanBeRetried(kind: BulkAddKind) async {
+        let calendar = MockCalendarService()
+        let persistence = MockPersistenceService()
+        // A daytime shift: an overnight one would also occupy the next date.
+        let type = ShiftTypeBuilder.morningShift()
+        let dates = [Self.date(20), Self.date(21)]
+        calendar.mockShifts = [ScheduledShift(eventIdentifier: "e1", shiftType: type, date: Self.date(21))]
+        persistence.mockShiftTypes = [type]
+        let store = Self.bulkStore(
+            dates: dates,
+            calendar: calendar,
+            persistence: persistence,
+            assignments: [Self.date(20): type, Self.date(21): type]
+        )
+
+        await store.dispatch(action: kind.action(dates: dates, type: type))
+
+        #expect(store.state.schedule.selectedDates == [Self.date(21)])
+        #expect(Array(store.state.schedule.dateShiftAssignments.keys) == [Self.date(21)])
+
+        // Clear the conflict and confirm again with what is left.
+        calendar.mockShifts.removeAll { $0.eventIdentifier == "e1" }
+        await store.dispatch(action: .schedule(.loadShiftsAroundMonth(Self.date(1), monthOffset: 1)))
+        await store.dispatch(action: kind.action(dates: Array(store.state.schedule.selectedDates), type: type))
+
+        #expect(calendar.mockShifts.map(\.date).sorted() == dates)
+        #expect(store.state.schedule.currentError == nil)
+    }
+
+    @Test("A bulk add that fails part way says why", arguments: BulkAddKind.allCases)
+    func partialBulkAddSaysWhy(kind: BulkAddKind) async {
+        let calendar = MockCalendarService()
+        let persistence = MockPersistenceService()
+        let type = ShiftTypeBuilder.nightShift()
+        let dates = [Self.date(20), Self.date(21)]
+        calendar.mockShifts = [ScheduledShift(eventIdentifier: "e1", shiftType: type, date: Self.date(21))]
+        persistence.mockShiftTypes = [type]
+        let store = Self.bulkStore(dates: dates, calendar: calendar, persistence: persistence)
+
+        await store.dispatch(action: kind.action(dates: dates, type: type))
+
+        guard case .calendarEventCreationFailed(let reason) = store.state.schedule.currentError else {
+            Issue.record("Expected a bulk add error, got \(String(describing: store.state.schedule.currentError))")
+            return
+        }
+        #expect(reason.contains("time conflict with existing shift(s): \(type.title)"))
         #expect(reason.contains("Shifts added before this error: 1"))
     }
 
