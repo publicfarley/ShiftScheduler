@@ -224,6 +224,8 @@ func scheduleMiddleware(
 
             // Reload shifts after deletion to refresh from calendar
             await dispatch(.schedule(.loadShiftsAroundMonth(state.schedule.displayedMonth, monthOffset: 6)))
+            // These are also reached from Today, which keeps its own list
+            await dispatch(.today(.loadShifts))
         } catch {
             logger.error("Failed to delete shift: \(error.localizedDescription)")
             let scheduleError = ScheduleError.calendarEventDeletionFailed(error.localizedDescription)
@@ -273,6 +275,8 @@ func scheduleMiddleware(
 
             // Reload shifts after resolution
             await dispatch(.schedule(.loadShiftsAroundMonth(state.schedule.displayedMonth, monthOffset: 6)))
+            // These are also reached from Today, which keeps its own list
+            await dispatch(.today(.loadShifts))
         } catch {
             logger.error("Failed to resolve overlap: \(error.localizedDescription)")
             let scheduleError = ScheduleError.calendarEventDeletionFailed(error.localizedDescription)
@@ -331,6 +335,8 @@ func scheduleMiddleware(
 
             // Reload shifts after switch to refresh from calendar
             await dispatch(.schedule(.loadShiftsAroundMonth(state.schedule.displayedMonth, monthOffset: 6)))
+            // These are also reached from Today, which keeps its own list
+            await dispatch(.today(.loadShifts))
         } catch {
             // logger.error("Failed to switch shift: \(error.localizedDescription)")
             let scheduleError = ScheduleError.shiftSwitchFailed(error.localizedDescription)
