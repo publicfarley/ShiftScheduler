@@ -1,9 +1,9 @@
 #!/bin/bash
 # Renders and encodes the film: ./build.sh [work dir]. Set SKIP_FRAMES=1 to reuse rendered frames.
-# Asks where to save the videos; press Return for ~/Downloads.
+# Asks where to save the videos; press Return for ~/tmp.
 set -euo pipefail
-read -r -p "Save the videos to [$HOME/Downloads]: " OUT || true
-OUT=${OUT:-$HOME/Downloads}; OUT=${OUT/#\~/$HOME}
+read -r -p "Save the videos to [$HOME/tmp]: " OUT || true
+OUT=${OUT:-$HOME/tmp}; OUT=${OUT/#\~/$HOME}
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 WORK=${1:-$(mktemp -d)}; mkdir -p "$WORK"; WORK=$(cd "$WORK" && pwd)
 cd "$(dirname "$0")"; O="$OUT/shift-scheduler-ai-assistant-launch"
